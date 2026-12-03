@@ -104,3 +104,90 @@ test('cd 접두는 벗기고 실제 명령으로 분류한다', () => {
     assert.deepEqual(rowsOf(root).map(row => row.target), ['script:spec', 'bash:cat:harness-source', 'bash:git'])
   })
 })
+
+// 한 세션에서 앞 티켓에 이어 다른 티켓을 집으면 사용자에게 문맥 크기를 알린다(ticket-session-notice — 막지 않는다).
+const assistantRow = (id, command, {context = 0, sidechain = false} = {}) => JSON.stringify({type: 'assistant', isSidechain: sidechain,
+  message: {id: `m-${id}`, usage: {input_tokens: 10, cache_read_input_tokens: context, cache_creation_input_tokens: 0},
+    content: command ? [{type: 'tool_use', id, name: 'Bash', input: {command}}] : [{type: 'text', text: 'ok'}]}})
+const clearRow = JSON.stringify({type: 'user', message: {content: '<command-name>/clear</command-name>'}})
+const pickup = key => `web-harness-script ticket/cli pickup ${key} --developer me`
+const notify = (root, rows, command, toolUseId = 'now') => {
+  const transcript = join(root, 'transcript.jsonl')
+  writeFileSync(transcript, `${[...rows, assistantRow(toolUseId, command, {context: 412000})].join('\n')}\n`)
+  const result = run(root, {tool_name: 'Bash', tool_use_id: toolUseId, transcript_path: transcript, tool_input: {command}, tool_response: {stdout: '{}'}})
+  assert.equal(result.status, 0)
+  return result.stdout.trim() ? JSON.parse(result.stdout).systemMessage : null
+}
+
+test('앞 티켓에 이어 다른 티켓을 집으면 문맥 크기를 사용자에게 한 번 알린다 — 같은 티켓의 다음 단계·dry-run·/clear 뒤는 침묵', () => {
+  withProject(root => {
+    const message = notify(root, [assistantRow('a', pickup('PF-1')), assistantRow('b', 'node .claude/scripts/ticket/cli.mjs pickup PF-1 --assessment x')], pickup('PF-2'))
+    assert.match(message, /PF-1에 이어 이번에 PF-2 티켓을 집습니다/)
+    assert.match(message, /412K 토큰/)
+    assert.match(message, /새 세션/)
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'))], pickup('PF-1')), null, '같은 티켓의 판정·확인 단계에 알렸다')
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1')), assistantRow('b', pickup('PF-2'))], pickup('PF-2')), null, '이미 알린 티켓에 또 알렸다')
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'))], `${pickup('PF-2')} --dry-run`), null, 'dry-run에 알렸다')
+    assert.equal(notify(root, [assistantRow('a', `${pickup('PF-1')} --dry-run`)], pickup('PF-2')), null, '앞의 dry-run을 앞 티켓으로 셌다')
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1')), clearRow], pickup('PF-2')), null, '/clear 뒤에도 앞 티켓을 셌다')
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'), {sidechain: true})], pickup('PF-2')), null, '서브에이전트 기록을 메인 티켓으로 셌다')
+    assert.equal(notify(root, [], pickup('PF-2')), null, '첫 티켓에 알렸다')
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'))], 'for k in PF-2 PF-3; do web-harness-script ticket/cli pickup $k; done'), null, '셸 변수를 티켓 키로 읽었다')
+  })
+})
+
+test('서브에이전트 호출·기록 없는 프로젝트에서도 알림은 막지 않고, 서브에이전트에는 알리지 않는다', () => {
+  withProject(root => {
+    const transcript = join(root, 'transcript.jsonl')
+    writeFileSync(transcript, `${assistantRow('a', pickup('PF-1'))}\n`)
+    const sub = run(root, {tool_name: 'Bash', agent_type: 'developer', transcript_path: transcript, tool_input: {command: pickup('PF-2')}, tool_response: {}})
+    assert.equal(sub.status, 0)
+    assert.equal(sub.stdout.trim(), '')
+    const plain = run(root, {tool_name: 'Bash', transcript_path: transcript, tool_input: {command: pickup('PF-2')}, tool_response: {}})
+    assert.match(JSON.parse(plain.stdout).systemMessage, /PF-1에 이어 이번에 PF-2 티켓/, '하네스 기록 자리가 없는 프로젝트라고 알림이 빠졌다')
+    assert.equal(run(root, {tool_name: 'Bash', transcript_path: join(root, 'missing.jsonl'), tool_input: {command: pickup('PF-2')}, tool_response: {}}).status, 0)
+  }, {harness: false})
+})
+
+test('키 표기·인자 모양: 같은 티켓의 다른 표기는 한 키, 플래그 뒤·--work·따옴표·GitHub 번호도 읽는다', () => {
+  withProject(root => {
+    assert.equal(notify(root, [assistantRow('a', pickup('pf-104'))], pickup('PF-104')), null, '대소문자만 다른 같은 티켓에 알렸다')
+    assert.equal(notify(root, [assistantRow('a', 'web-harness-script ticket/cli pickup #12 --repo o/r')], 'web-harness-script ticket/cli pickup 12 --repo o/r'), null, '#12와 12를 다른 티켓으로 셌다')
+    assert.match(notify(root, [assistantRow('a', 'web-harness-script ticket/cli pickup 12 --repo o/r')], 'web-harness-script ticket/cli pickup 13 --repo o/r'), /12에 이어 이번에 13 티켓/)
+    assert.match(notify(root, [assistantRow('a', 'node .claude/scripts/ticket/cli.mjs pickup --work PF-1')], 'node .claude/scripts/ticket/cli.mjs pickup --work=PF-2'), /PF-1에 이어 이번에 PF-2/)
+    assert.match(notify(root, [assistantRow('a', 'web-harness-script ticket/cli pickup --developer me PF-1')], 'web-harness-script ticket/cli pickup "PF-2" --developer me'), /PF-1에 이어 이번에 PF-2/)
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'))], 'web-harness-script ticket/cli pickup 그다음에'), null, '산문을 키로 읽었다')
+    assert.match(notify(root, [assistantRow('a', pickup('PF-1'))], 'web-harness-script ticket/cli pickup --work PF-2 --assessment 99'), /이번에 PF-2 티켓/, '뒤 플래그의 값을 키로 읽었다')
+    assert.match(notify(root, [assistantRow('a', pickup('PF-1'))], 'web-harness-script ticket/cli pickup --developer me --work PF-2 --assessment 12'), /이번에 PF-2 티켓/)
+    assert.match(notify(root, [assistantRow('a', pickup('PF-1'))], 'web-harness-script ticket/cli pickup PF-2 > out.json'), /이번에 PF-2 티켓/, '출력 리다이렉션이 붙은 pickup을 놓쳤다')
+  })
+})
+
+test('이번 호출 id가 없으면 같은 명령의 마지막 기록을 이번 호출로 본다 — 영구 침묵하지 않는다', () => {
+  withProject(root => {
+    const transcript = join(root, 'transcript.jsonl')
+    writeFileSync(transcript, `${[assistantRow('a', pickup('PF-1')), assistantRow('b', pickup('PF-2'), {context: 300000})].join('\n')}\n`)
+    const result = run(root, {tool_name: 'Bash', transcript_path: transcript, tool_input: {command: pickup('PF-2')}, tool_response: {}})
+    assert.match(JSON.parse(result.stdout).systemMessage, /PF-1에 이어 이번에 PF-2.*300K/)
+  })
+})
+
+test('알림과 기록은 서로를 막지 않는다 — 프로젝트 경로를 못 풀어도 알리고, 기록이 없어도 측정은 남는다', () => {
+  withProject(root => {
+    const transcript = join(root, 'transcript.jsonl')
+    writeFileSync(transcript, `${assistantRow('a', pickup('PF-1'))}\n`)
+    const lost = spawnSync(process.execPath, [hook], {input: JSON.stringify({session_id: 's1', tool_name: 'Bash', transcript_path: transcript, tool_input: {command: pickup('PF-2')}, tool_response: {}}),
+      encoding: 'utf8', env: {...process.env, CLAUDE_PROJECT_DIR: join(root, 'no-such-dir')}})
+    assert.equal(lost.status, 0)
+    assert.match(JSON.parse(lost.stdout).systemMessage, /PF-1에 이어 이번에 PF-2/, '기록 자리를 못 풀었다고 알림이 빠졌다')
+    assert.equal(run(root, {tool_name: 'Bash', transcript_path: join(root, 'missing.jsonl'), tool_input: {command: pickup('PF-2')}, tool_response: {}}).status, 0)
+    assert.equal(rowsOf(root).length, 1, '세션 기록이 없다고 측정 행이 빠졌다')
+  })
+})
+
+test('도움말·리다이렉션 숫자는 티켓이 아니다', () => {
+  withProject(root => {
+    assert.equal(notify(root, [assistantRow('a', pickup('PF-1'))], 'web-harness-script ticket/cli pickup --help 2>&1 | head -40'), null, '--help 2>&1의 2를 티켓으로 읽었다')
+    assert.equal(notify(root, [assistantRow('a', 'web-harness-script ticket/cli pickup --help 2>&1')], pickup('PF-1')), null, '앞의 --help를 앞 티켓으로 셌다')
+  })
+})

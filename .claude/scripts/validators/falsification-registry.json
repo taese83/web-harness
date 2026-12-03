@@ -6257,6 +6257,46 @@
       "replace": "자체 판단으로 구현한다",
       "test": ".claude/scripts/test-contract-load-points.mjs",
       "why": "티켓 개발 절이 작성자를 적지 않으면 그 절만 읽은 메인이 developer 없이 직접 구현한다"
+    },
+    {
+      "id": "ticket-notice-needs-other-ticket",
+      "file": ".claude/scripts/ticket-session-notice.mjs",
+      "find": "  if (previous.length === 0) return null",
+      "replace": "  if (previous.length < 0) return null",
+      "test": ".claude/scripts/test-context-telemetry.mjs",
+      "why": "첫 티켓에도 알려 경계가 아닌 자리에서 사용자를 귀찮게 한다(알림이 소음이 되어 무시된다)"
+    },
+    {
+      "id": "ticket-notice-same-ticket-silent",
+      "file": ".claude/scripts/ticket-session-notice.mjs",
+      "find": "  if (earlier.includes(key)) return null",
+      "replace": "  if (false) return null",
+      "test": ".claude/scripts/test-context-telemetry.mjs",
+      "why": "같은 티켓의 판정·확인·착수 단계마다 다시 알린다"
+    },
+    {
+      "id": "ticket-notice-clear-resets",
+      "file": ".claude/scripts/ticket-session-notice.mjs",
+      "find": "{ calls = []; context = null; continue }",
+      "replace": "{ continue }",
+      "test": ".claude/scripts/test-context-telemetry.mjs",
+      "why": "/clear로 새로 시작한 뒤에도 앞 티켓을 세어 권고대로 한 사용자에게 알린다"
+    },
+    {
+      "id": "ticket-notice-before-telemetry",
+      "file": ".claude/scripts/record-context-telemetry.mjs",
+      "find": "        if (pickupKey(command) && statSync(input.transcript_path).size <= TRANSCRIPT_MAX_BYTES) {",
+      "replace": "        if (pickupKey(command) && statSync(input.transcript_path).size <= TRANSCRIPT_MAX_BYTES && contextTelemetryPath(realpathSync(process.env.CLAUDE_PROJECT_DIR ?? input.cwd))) {",
+      "test": ".claude/scripts/test-context-telemetry.mjs",
+      "why": "기록 자리(_workspace/04_qa)가 없는 프로젝트에서 알림이 빠진다"
+    },
+    {
+      "id": "ticket-notice-key-normalized",
+      "file": ".claude/scripts/ticket-session-notice.mjs",
+      "find": "  return found ? normalize(found) : null",
+      "replace": "  return found ?? null",
+      "test": ".claude/scripts/test-context-telemetry.mjs",
+      "why": "같은 티켓을 다른 표기(pf-1·PF-1, #12·12)로 집으면 다른 티켓으로 알린다"
     }
   ]
 }
