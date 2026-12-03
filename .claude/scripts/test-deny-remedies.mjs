@@ -117,15 +117,16 @@ test('두 정책이 내는 모든 거부 코드에 대안 문구가 있다', () 
   for (const code of bash) assert.ok(bashPolicyRemedy(code), code)
 })
 
-// [명령, 코드] — 문구 변경 전 판정을 그대로 적었다(null = 허용).
+// [명령, 코드] — 판정 고정(null = 허용). rg·grep 디렉터리 검색은 보호 제외를 붙여 연다.
 const BASH_TABLE = [
   ['cat package.json', null],
   ['cat package.json | head', 'DENY_COMPOUND_SYNTAX'],
   ['echo hi && ls', 'DENY_COMPOUND_SYNTAX'],
   ['cat $HOME/x', 'DENY_SHELL_EXPANSION'],
   ['ls *.json', 'DENY_AMBIGUOUS_SYNTAX'],
-  ['rg -n foo .claude/skills', 'DENY_ARGUMENTS'],
-  ['grep -rn foo .claude/skills', 'DENY_ARGUMENTS'],
+  ['rg -n foo .claude/skills', null],
+  ['grep -rn foo .claude/skills', null],
+  ['rg -n --hidden foo .claude/skills', 'DENY_ARGUMENTS'],
   ['head -n 5000 package.json', 'DENY_ARGUMENTS'],
   ['curl x', 'DENY_NETWORK'],
   ['git status', 'DENY_NETWORK'],
@@ -159,7 +160,15 @@ test('판정 고정: 문구를 바꿔도 Bash 정책의 허용/거부·코드는
 test('verifier Bash 훅은 정책의 이유와 허용 형태를 그대로 낸다(종료 코드는 그대로)', () => withBashProject(root => {
   for (const [command, code] of BASH_TABLE) {
     const result = node('enforce-verifier-bash.mjs', {tool_name: 'Bash', agent_type: 'integration-verifier', cwd: root, tool_input: {command}}, root)
-    if (code === null) { assert.equal(result.status, 0, `${command}: ${result.stderr}`); continue }
+    if (code === null) {
+      assert.equal(result.status, 0, `${command}: ${result.stderr}`)
+      // 보호 제외를 붙여 여는 검색은 훅이 바뀐 명령을 updatedInput으로 내야 실제로 적용된다.
+      const {updatedInput} = policy(command, root)
+      const output = result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput : null
+      assert.deepEqual(output?.updatedInput ?? null, updatedInput ?? null, `${command}: 훅 출력 ${result.stdout}`)
+      if (updatedInput) assert.equal(output.permissionDecision, 'allow', command)
+      continue
+    }
     assert.equal(result.status, 2, command)
     const {reason} = policy(command, root)
     assert.ok(result.stderr.includes(`(${code}): ${reason}`), `${command}: 이유가 빠졌다 — ${result.stderr}`)
@@ -184,3 +193,37 @@ test('Bash 대안 문구의 예시 명령은 같은 정책이 실제로 허용�
   assert.ok(git, 'DENY_NETWORK 문구에 git runner 예시가 없다')
   assert.equal(policy(git, ROOT).allowed, true, `${git}: ${policy(git, ROOT).reason}`)
 })
+
+// 바뀐 입력은 에이전트마다 한 훅만 낸다(여러 훅의 updatedInput 병합은 정의돼 있지 않다): verifier 훅이 맡는 에이전트는 그 훅, 나머지는 전역 훅.
+test('보호 제외를 붙인 검색: 맡은 훅 하나만 updatedInput·additionalContext를 낸다', () => withBashProject(root => {
+  const command = 'rg -n foo .claude/skills'
+  const {updatedInput} = policy(command, root)
+  assert.ok(updatedInput, '정책이 제외를 붙이지 않았다')
+  const out = (script, agent_type) => {
+    const result = node(script, {tool_name: 'Bash', agent_type, cwd: root, tool_input: {command}}, root)
+    assert.equal(result.status, 0, `${script} ${agent_type}: ${result.stderr}`)
+    return result.stdout.trim() ? JSON.parse(result.stdout).hookSpecificOutput : null
+  }
+  const general = out('enforce-global-bash-policy.mjs', 'general-purpose')
+  assert.deepEqual(general?.updatedInput, updatedInput, '전역 훅이 바뀐 입력을 내지 않으면 원래 명령이 제외 없이 돈다')
+  assert.equal(general.permissionDecision, 'allow')
+  assert.match(general.additionalContext, /were not searched/, '좁혀진 결과임을 모델에 알려야 한다')
+  assert.equal(out('enforce-global-bash-policy.mjs', 'developer'), null, 'verifier 훅이 맡는 에이전트에는 전역 훅이 내지 않는다')
+  assert.deepEqual(out('enforce-verifier-bash.mjs', 'developer')?.updatedInput, updatedInput)
+  assert.equal(out('enforce-global-bash-policy.mjs', 'integration-verifier'), null, 'verifier 에이전트도 verifier 훅만 낸다')
+  assert.deepEqual(out('enforce-verifier-bash.mjs', 'integration-verifier')?.updatedInput, updatedInput)
+}))
+
+// 사람 확인(ask) 훅이 걸리는 검색은 정책이 바꾸지 않는다 — 확인 훅의 명령 단서를 소스에서 읽어 실제 훅으로 묻는지 보고 맞댄다.
+test('사람 확인 훅이 묻는 검색은 보호 제외를 자동으로 붙이지 않는다', () => withBashProject(root => {
+  const hook = readFileSync(join(HERE, 'enforce-human-approval.mjs'), 'utf8')
+  const terms = [...hook.matchAll(/\/([a-z][a-z-]+)(?:\\\.mjs)?\/\.test\(command\)/g)].map(match => match[1])
+  assert.ok(terms.length >= 4, terms.join(' '))
+  for (const term of [...terms, '--allow-host-execution', '--accept-workflow-findings', 'host-execution-grant', 'workflow-security-acceptance']) {
+    const command = `rg -n '${term}.mjs --apply --install' .claude/skills`
+    const asked = JSON.parse(node('enforce-human-approval.mjs', {tool_name: 'Bash', cwd: root, tool_input: {command}}, root).stdout || '{}')
+      .hookSpecificOutput?.permissionDecision === 'ask'
+    if (!asked) continue
+    assert.equal(policy(command, root).updatedInput, undefined, `${term}: 확인 훅이 묻는 명령을 정책이 바꿨다`)
+  }
+}))

@@ -120,8 +120,40 @@ test('정규 파일 대상 grep -r는 디렉터리 exclude를 요구하지 않�
   assert.equal(decide(`grep -rn token ${file}`).allowed, true, '파일 하나에는 exclude가 막을 것이 없다')
   assert.equal(decide(`rg -n token ${file}`).allowed, true, 'rg와 같은 판정이어야 한다')
   const guarded = decide('grep -rn token .claude/scripts')
-  assert.equal(guarded.allowed, false, '디렉터리에는 여전히 exclude를 요구한다')
-  assert.equal(guarded.code, 'DENY_ARGUMENTS')
+  assert.equal(guarded.code, 'ALLOW_EXCLUSIONS_ADDED', '디렉터리에는 여전히 exclude가 붙는다')
+  assert.match(guarded.updatedInput.command, /^grep -rn token \.claude\/scripts '--exclude=\.env\*' .* --exclude-dir=node_modules$/)
+})
+
+// 디렉터리 검색의 보호 제외는 막는 대신 붙여 연다. 붙인 명령은 처음부터 다시 판정되므로 다른 거부(비밀 트리·금지 옵션)는 그대로다.
+test('보호 제외 자동 추가: 바뀐 명령만 열리고, 비밀 트리·금지 옵션은 붙여도 막힌다', async () => {
+  const {mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync} = await import('node:fs')
+  const {join} = await import('node:path')
+  const {tmpdir} = await import('node:os')
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bash-exclusions-')))
+  const run = command => evaluateGlobalBashPolicy({agent_type: 'developer', tool_name: 'Bash', cwd: root, tool_input: {command, timeout: 1000}},
+    {environment: {CLAUDE_PROJECT_DIR: root}, processCwd: root})
+  try {
+    mkdirSync(join(root, 'app/src'), {recursive: true})
+    writeFileSync(join(root, 'app/src/a.ts'), 'export const a = 1\n')
+    const rg = run('rg -n -A 2 token app/src')
+    assert.equal(rg.code, 'ALLOW_EXCLUSIONS_ADDED')
+    assert.equal(rg.updatedInput.timeout, 1000, '다른 입력 필드는 그대로 둔다')
+    for (const glob of ['!**/.env*', '!**/*.pem', '!**/*.key', '!**/id_*', '!**/*secret*', '!**/*credential*']) {
+      assert.ok(rg.updatedInput.command.includes(`-g '${glob}'`), `${glob}가 빠졌다`)
+    }
+    assert.equal(run(rg.updatedInput.command).code, 'ALLOW_BOUNDED_READ', '바뀐 명령은 그 자체로 정책을 통과한다')
+    assert.equal(run('rg -n --no-ignore token app/src').code, 'DENY_ARGUMENTS')
+    assert.equal(run('rg -n token app/src | head').code, 'DENY_COMPOUND_SYNTAX')
+    assert.equal(run("rg -n 'a\\|b' app/src/a.ts").code, 'DENY_ARGUMENTS', 'rg의 \\|는 글자 |라 조용히 0건이 된다')
+    assert.equal(run("rg -n -F 'a\\|b' app/src/a.ts").allowed, true, '고정 문자열이면 글자 그대로가 의도다')
+    const crowded = `rg -n ${Array(60).fill("-e 'x'").join(' ')} app/src`
+    assert.equal(run(crowded).code, 'DENY_INPUT', '붙인 뒤 인자 상한을 넘으면 연 것이 아니다 — 바뀐 명령도 다시 판정한다')
+    writeFileSync(join(root, 'app/.npmrc'), '//registry.npmjs.org/:_authToken=x\n')
+    assert.equal(run('rg -n _authToken app').code, 'DENY_SENSITIVE_TREE_GREP', '제외를 붙여도 비밀 트리는 연다는 뜻이 아니다')
+    assert.equal(run('grep -rn _authToken app').code, 'DENY_SENSITIVE_TREE_GREP')
+  } finally {
+    rmSync(root, {recursive: true, force: true})
+  }
 })
 
 test('품질 러너: 진단 전용 deadcode check를 고를 수 있다', () => {
@@ -161,4 +193,51 @@ test('Bash timeout 상한이 developer가 부르는 실행기 검사의 내부 t
   for (const [id, budget] of budgets) assert.equal(decide(budget).allowed, true, `${id} 검사의 내부 timeout(${budget}ms)을 Bash 정책이 거부한다`)
   assert.equal(decide(600_001).code, 'DENY_INPUT', 'Bash 도구 최대(600000ms)를 넘는 timeout을 받았다')
   assert.equal(decide(0).code, 'DENY_INPUT')
+})
+
+// 효력은 문자열 모양이 아니라 실제 실행으로 고정한다 — rg·grep은 뒤에 온 패턴이 이기므로 제외가 포함 패턴 앞에 있으면 무력하다.
+const G = "-g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
+const E = "'--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules"
+const withSecretNamedFile = async check => {
+  const {mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync} = await import('node:fs')
+  const {spawnSync} = await import('node:child_process')
+  const {join} = await import('node:path')
+  const {tmpdir} = await import('node:os')
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bash-exclusions-effect-')))
+  // 정책이 통과시킨(또는 바꾼) 명령을 그대로 셸로 실행한다 — 훅이 updatedInput으로 실행하는 것과 같은 문자열이다.
+  const listed = command => {
+    const decision = evaluateGlobalBashPolicy({agent_type: 'developer', tool_name: 'Bash', cwd: root, tool_input: {command}},
+      {environment: {CLAUDE_PROJECT_DIR: root}, processCwd: root})
+    assert.equal(decision.allowed, true, `${command}: ${decision.reason}`)
+    const result = spawnSync('/bin/sh', ['-c', decision.updatedInput?.command ?? command], {cwd: root, encoding: 'utf8'})
+    return result.stdout.split('\n').filter(Boolean).sort()
+  }
+  try {
+    mkdirSync(join(root, 'docs'), {recursive: true})
+    writeFileSync(join(root, 'docs/a.md'), 'rotat\n')
+    writeFileSync(join(root, 'docs/secret-rotation.md'), 'rotat\n')
+    check(listed)
+  } finally {
+    rmSync(root, {recursive: true, force: true})
+  }
+}
+
+test('보호 제외는 포함 패턴이 있어도 실제로 비밀 이름 파일을 뺀다(실제 grep 실행)', () => withSecretNamedFile(listed => {
+  for (const command of ['grep -rl rotat docs', "grep -rl rotat docs '--include=*.md'", `grep -rl rotat docs ${E} '--include=*.md'`]) {
+    assert.deepEqual(listed(command), ['docs/a.md'], `${command}: 보호 제외가 효력을 잃었다`)
+  }
+}))
+
+// rg는 별도 설치 바이너리다 — CI는 설치하고(없으면 실패), 로컬에 없을 때만 건너뛴다.
+test('보호 제외는 포함 glob이 있어도 실제로 비밀 이름 파일을 뺀다(실제 rg 실행)', async t => {
+  const {spawnSync} = await import('node:child_process')
+  if (spawnSync('rg', ['--version']).status !== 0) {
+    if (process.env.CI) throw new Error('CI에 rg가 없어 실행 검증을 못 한다')
+    return t.skip('rg 없음(로컬)')
+  }
+  await withSecretNamedFile(listed => {
+    for (const command of ['rg -l rotat docs', "rg -l -g '*.md' rotat docs", `rg -l ${G} -g '*.md' rotat docs`]) {
+      assert.deepEqual(listed(command), ['docs/a.md'], `${command}: 보호 제외가 효력을 잃었다`)
+    }
+  })
 })

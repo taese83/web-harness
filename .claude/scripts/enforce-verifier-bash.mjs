@@ -3,7 +3,7 @@
 import {PACKAGE_OPERATIONS_FOR_WRITERS, RESTRICTED_BASH_WRITERS, VERIFIER_AGENTS} from './agent-registry.mjs'
 import {recordHookDenial} from './hook-denial-log-lib.mjs'
 import {harnessAgentName} from './agent-identity.mjs'
-import {bashPolicyRemedy, evaluateGlobalBashPolicy, isWriterInstallCommand, tokenizeSimpleCommand} from './global-bash-policy-lib.mjs'
+import {bashPolicyRemedy, evaluateGlobalBashPolicy, exclusionsOutput, isWriterInstallCommand, tokenizeSimpleCommand} from './global-bash-policy-lib.mjs'
 
 const READ_COMMANDS = new Set(['pwd', 'ls', 'cat', 'head', 'tail', 'wc', 'rg', 'grep'])
 const VERIFIER_BLOCKED_SCRIPTS = new Set([
@@ -58,7 +58,13 @@ try {
   }
 
   const tokens = tokenizeSimpleCommand(command)
-  if (READ_COMMANDS.has(tokens[0]) || tokens[0] === 'web-harness-read') process.exit(0)
+  if (READ_COMMANDS.has(tokens[0]) || tokens[0] === 'web-harness-read') {
+    // 보호 제외를 붙여 연 검색은 붙인 명령으로 실행한다 — 이 훅이 다루는 에이전트의 updatedInput은 이 훅만 낸다(전역 훅은 내지 않는다).
+    if (policy.updatedInput) process.stdout.write(`${JSON.stringify(exclusionsOutput(policy))}\n`)
+    process.exit(0)
+  }
+  // 바꾼 입력은 rg·grep(읽기)에서만 나온다 — 다른 경로로 새면 원래 명령이 제외 없이 돈다.
+  if (policy.updatedInput) block('Blocked: rewritten Bash input outside a read command.', 'UNEXPECTED_REWRITE')
   if (tokens[0] !== 'node' && tokens[0] !== 'web-harness-script') {
     block(`Blocked: ${input.agent_type} must use a typed validation or inspection runner — verifiers read (pwd ls cat head tail wc rg grep web-harness-read) `
       + 'or run an approved `node .claude/scripts/<validator>.mjs` / `web-harness-script <name>` check; they create no files or directories.', 'UNTYPED_RUNNER')

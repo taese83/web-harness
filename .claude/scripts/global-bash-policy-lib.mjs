@@ -157,7 +157,11 @@ export const tokenizeSimpleCommand = command => {
     }
     if (quote === '"') {
       if (character === '"') quote = null
-      else if (character === '$' || character === '`' || character === '\\') {
+      // 큰따옴표 안 `\`는 뒤 글자가 `$` `` ` `` `"` `\` 일 때만 이스케이프다 — 그 밖(`"a\|b"`·`"it\("`)은 bash가 `\`를 글자 그대로 넘기므로 같은 토큰을 만든다.
+      else if (character === '\\' && command.charCodeAt(index + 1) > 32 && !'$`"\\'.includes(command[index + 1])) {
+        token += character + command[index + 1]
+        index += 1
+      } else if (character === '$' || character === '`' || character === '\\') {
         fail('DENY_SHELL_EXPANSION', 'Expansion and escape syntax inside double quotes is blocked.')
       } else token += character
       tokenActive = true
@@ -264,7 +268,26 @@ const validateWc = (args, context) => {
   for (const path of paths) readablePath(path, context, 'file')
 }
 
-// 재귀 rg 검색이 반드시 동반해야 하는 보호 glob (아래 validateRg가 전수 요구)
+// 맥락 줄 플래그(-A/-B/-C N, 붙인 형태 -A3)는 이미 읽기로 고른 파일의 출력 줄만 늘린다 — 읽는 파일 집합은 그대로다.
+const CONTEXT_FLAGS = new Set(['-A', '-B', '-C'])
+const ATTACHED_CONTEXT_FLAG = /^-[ABC][1-9][0-9]*$/
+
+// 재귀 검색의 보호 제외는 **마지막 포함 패턴보다 뒤에** 있어야 효력이 있다 — rg·GNU grep은 뒤에 온 패턴이 이긴다
+// (`-g '!**/*secret*' -g '*.md'`는 secret-rotation.md를 다시 연다). 빠졌거나 앞에 있으면 막지 않고 명령 끝에 붙여 연다:
+// 붙인 명령을 정책이 처음부터 다시 판정하고, 훅은 그 명령으로 바꿔 실행한다(updatedInput). `--` 뒤에는 붙일 수 없어 막는다.
+const ineffectiveExclusions = (required, ordered, isInclude) => {
+  const lastInclude = ordered.reduce((last, value, index) => (isInclude(value) ? index : last), -1)
+  return required.filter(value => ordered.lastIndexOf(value) <= lastInclude)
+}
+const failExclusions = (label, ineffective, exclusions, optionsEnded) => {
+  const message = `Recursive ${label} needs these protective exclusions after any include pattern: ${ineffective.join(' ')}`
+  if (optionsEnded) fail('DENY_ARGUMENTS', `${message} (place them before \`--\`)`)
+  const error = new PolicyError('DENY_ARGUMENTS', message)
+  error.exclusions = exclusions
+  throw error
+}
+
+// 재귀 rg 검색의 보호 glob — 대상 트리 비밀 검사(denySensitiveTree)가 이름 목록으로 못 잡는 파일(*secret*·*.pem 등)의 방어
 const RG_RECURSIVE_EXCLUDE_GLOBS = [
   '!**/.env*', '!**/*.pem', '!**/*.key', '!**/id_*', '!**/*secret*', '!**/*credential*',
 ]
@@ -303,7 +326,7 @@ const validateGrep = (args, context) => {
   let recursive = false
   let expressionCount = 0
   let optionsEnded = false
-  const provided = new Set()
+  const ordered = []
   const positional = []
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
@@ -324,8 +347,10 @@ const validateGrep = (args, context) => {
         fail('DENY_ARGUMENTS', `grep ${arg} requires a positive integer.`)
       }
       index += 1
+    } else if (!optionsEnded && ATTACHED_CONTEXT_FLAG.test(arg)) {
+      // 맥락 줄 수만 정한다
     } else if (!optionsEnded && (arg.startsWith('--exclude=') || arg.startsWith('--exclude-dir=') || arg.startsWith('--include='))) {
-      provided.add(arg)
+      ordered.push(arg)
     } else if (!optionsEnded && arg.startsWith('-') && arg !== '-') {
       fail('DENY_ARGUMENTS', `Unsupported grep option: ${arg}`)
     } else positional.push(arg)
@@ -350,10 +375,8 @@ const validateGrep = (args, context) => {
   // `readablePath`가 이미 비밀 경로·루트 밖·크기를 전부 검증했으므로 exclude가 막을 것이 없다.
   // rg 쪽은 이미 `hasDirectoryTarget`으로 좁혀 있었다 — 두 검색기를 같은 판정으로 맞춘다.
   if (recursive && hasDirectoryTarget) {
-    const missing = GREP_RECURSIVE_EXCLUDES.filter(flag => !provided.has(flag))
-    if (missing.length > 0) {
-      fail('DENY_ARGUMENTS', `Recursive grep requires protective exclusions: ${missing.join(' ')}`)
-    }
+    const ineffective = ineffectiveExclusions(GREP_RECURSIVE_EXCLUDES, ordered, value => value.startsWith('--include='))
+    if (ineffective.length > 0) failExclusions('grep', ineffective, ineffective, optionsEnded)
   }
 }
 
@@ -362,26 +385,32 @@ const validateRg = (args, context) => {
     '--files', '-F', '--fixed-strings', '-n', '--line-number', '--no-heading',
     '-i', '--ignore-case', '-s', '--case-sensitive', '-S', '--smart-case',
     '-w', '--word-regexp', '-v', '--invert-match', '--no-messages',
-    '-l', '--files-with-matches', '-c', '--count',
+    '-l', '--files-with-matches', '-c', '--count', '-o', '--only-matching',
   ])
-  const valueOptions = new Set(['-e', '--regexp', '-g', '--glob', '-t', '--type', '-T', '--type-not', '-m', '--max-count'])
+  const valueOptions = new Set(['-e', '--regexp', '-g', '--glob', '-t', '--type', '-T', '--type-not', '-m', '--max-count', ...CONTEXT_FLAGS])
   let filesMode = false
   let expressionCount = 0
   let optionsEnded = false
   const globValues = []
+  const expressions = []
+  let fixedStrings = false
   const positional = []
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (!optionsEnded && arg === '--') optionsEnded = true
     else if (!optionsEnded && booleanOptions.has(arg)) {
       if (arg === '--files') filesMode = true
+      if (arg === '-F' || arg === '--fixed-strings') fixedStrings = true
     } else if (!optionsEnded && valueOptions.has(arg)) {
       const value = args[index + 1]
       if (value === undefined) fail('DENY_ARGUMENTS', `Missing value for rg option: ${arg}`)
-      if (arg === '-e' || arg === '--regexp') expressionCount += 1
+      if (arg === '-e' || arg === '--regexp') { expressionCount += 1; expressions.push(value) }
       if (arg === '-g' || arg === '--glob') globValues.push(value)
       if ((arg === '-m' || arg === '--max-count') && !POSITIVE_INTEGER.test(value)) fail('DENY_ARGUMENTS', 'rg max-count must be a positive integer.')
+      if (CONTEXT_FLAGS.has(arg) && !POSITIVE_INTEGER.test(value)) fail('DENY_ARGUMENTS', `rg ${arg} requires a positive integer.`)
       index += 1
+    } else if (!optionsEnded && ATTACHED_CONTEXT_FLAG.test(arg)) {
+      // 맥락 줄 수만 정한다
     } else if (!optionsEnded && arg.startsWith('-')) {
       fail('DENY_ARGUMENTS', `Unsupported rg option: ${arg}`)
     } else positional.push(arg)
@@ -393,12 +422,15 @@ const validateRg = (args, context) => {
   }
   const paths = expressionCount > 0 ? positional : positional.slice(1)
   if (expressionCount === 0 && positional.length === 0) fail('DENY_ARGUMENTS', 'rg requires a search expression.')
+  if (expressionCount === 0) expressions.push(positional[0])
   if (paths.length === 0 || paths.length > 32) {
     fail('DENY_ARGUMENTS', 'rg content search requires 1-32 explicit paths.')
   }
-  // 디렉터리 대상(재귀 검색)은 보호 glob 전부를 동반할 때만 허용한다 — QA 검증자의 전수 검사 경로.
-  // rg는 기본으로 hidden 파일(.env*)과 .gitignore 대상을 읽지 않고 --hidden/--no-ignore/-u는 allowlist 밖이므로,
-  // 이 glob들은 non-hidden 비밀 파일(credentials.json, *.pem, id_rsa 등)에 대한 이중 방어다.
+  // rg 정규식의 대체는 `|`다 — `\|`는 글자 `|`라 조용히 0건이 된다(GNU grep BRE 습관). 빈 결과를 "없음"으로 읽지 않게 막는다.
+  if (!fixedStrings && expressions.some(pattern => pattern.includes('\\|'))) {
+    fail('DENY_ARGUMENTS', "rg alternation is a bare | — \\| matches a literal pipe; write 'a|b' or repeat -e (use -F to search a literal pipe).")
+  }
+  // 디렉터리 대상(재귀 검색)은 보호 glob이 효력 있게(마지막 포함 glob 뒤) 붙어야 연다. hidden·ignore 해제 옵션은 allowlist 밖이다.
   let hasDirectoryTarget = false
   for (const path of paths) {
     const real = readablePath(path, context)
@@ -408,13 +440,9 @@ const validateRg = (args, context) => {
     }
   }
   if (hasDirectoryTarget) {
-    const provided = new Set(globValues)
-    const missing = RG_RECURSIVE_EXCLUDE_GLOBS.filter(glob => !provided.has(glob))
-    if (missing.length > 0) {
-      fail(
-        'DENY_ARGUMENTS',
-        `Recursive rg search requires protective exclusion globs: ${missing.map(glob => `-g '${glob}'`).join(' ')}`,
-      )
+    const ineffective = ineffectiveExclusions(RG_RECURSIVE_EXCLUDE_GLOBS, globValues, glob => !RG_RECURSIVE_EXCLUDE_GLOBS.includes(glob))
+    if (ineffective.length > 0) {
+      failExclusions('rg search', ineffective.map(glob => `-g '${glob}'`), ineffective.flatMap(glob => ['-g', glob]), optionsEnded)
     }
   }
 }
@@ -1081,10 +1109,31 @@ export const evaluateGlobalBashPolicy = (input, options = {}) => {
     }
     fail('DENY_COMMAND', `Command is not allowlisted: ${command}`)
   } catch (error) {
+    if (error instanceof PolicyError && error.exclusions && !options.exclusionsAdded) return withExclusions(input, options, error)
     if (error instanceof PolicyError) return deny(error.code, error.message)
     return deny('DENY_POLICY_ERROR', `Policy evaluation failed closed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
+
+// 효력 없는 보호 제외를 명령 **끝**에 붙인다 — 모든 포함 패턴보다 뒤여야 이긴다(`--`가 있으면 validator가 이미 막았다).
+// 붙인 명령을 처음부터 다시 판정해 통과할 때만 연다. 값은 작은따옴표로 감싼다(`*`·`!`가 셸 글롭이 되지 않게).
+const withExclusions = (input, options, error) => {
+  const command = String(input.tool_input.command).trimEnd()
+  // 사람 확인(ask) 훅이 걸리는 명령은 바꾸지 않는다 — ask와 다른 훅의 updatedInput이 겹칠 때 어느 입력이 실행되는지 정의돼 있지 않다.
+  if (APPROVAL_HOOK_TERMS.test(command)) return deny(error.code, `${error.message} (add them yourself: this command also needs user confirmation)`)
+  const added = error.exclusions.map(value => (/^[A-Za-z0-9_./=-]+$/.test(value) ? value : `'${value}'`)).join(' ')
+  const updatedInput = {...input.tool_input, command: `${command} ${added}`}
+  const decision = evaluateGlobalBashPolicy({...input, tool_input: updatedInput}, {...options, exclusionsAdded: true})
+  if (!decision.allowed) return decision
+  return {allowed: true, code: 'ALLOW_EXCLUSIONS_ADDED', reason: `Protective exclusions added: ${error.exclusions.join(' ')}`, updatedInput}
+}
+
+// 훅 출력: 바꾼 입력은 permissionDecision allow + updatedInput으로만 적용된다(Grep 도구의 비밀 제외와 같은 방식).
+// allow의 reason은 모델에 가지 않는다 — 결과가 좁혀졌다는 사실은 additionalContext로 알린다(빈 결과를 "없음"으로 읽지 않게).
+export const exclusionsOutput = decision => ({hookSpecificOutput: {hookEventName: 'PreToolUse', permissionDecision: 'allow',
+  permissionDecisionReason: decision.reason, updatedInput: decision.updatedInput,
+  additionalContext: `web-harness ran this Bash search as: ${decision.updatedInput.command} — protective exclusions were added, so files whose names match them `
+    + '(.env*, *.pem, *.key, id_*, *secret*, *credential*) were not searched. Name such a file directly if you need it and it is not a secret.'}})
 
 // 거부 뒤 갈 곳 — 판정 이유(reason) 뒤에 붙이는 허용 형태 예시. 판정은 바꾸지 않는다(문구만).
 // 예시 명령은 이 정책이 실제로 통과시키는 형태만 적는다(test-deny-remedies.mjs가 예시를 다시 판정해 고정한다).
@@ -1096,9 +1145,9 @@ const BASH_POLICY_REMEDY = {
     + " — no pipes, redirects, `&&`, `;` or newlines. Limit output with the command's own flags, e.g. `rg -n -m 20 'PATTERN' FILE` or `head -n 200 FILE`.",
   DENY_SHELL_EXPANSION: `${READ_WITH_TOOLS} In Bash: no \`$VAR\`, \`$(…)\`, backticks or backslash escapes — write literal paths and single-quote patterns, e.g. \`rg -n 'PATTERN' FILE\`.`,
   DENY_AMBIGUOUS_SYNTAX: `${READ_WITH_TOOLS} In Bash: no unquoted \`*\`, \`?\`, braces, parentheses or \`#\` — single-quote the pattern and name paths explicitly, e.g. \`rg -n 'PATTERN' FILE\` or \`ls DIR\`.`,
-  DENY_ARGUMENTS: `${READ_WITH_TOOLS} In Bash, fix the argument the reason names. Read forms that pass: ${READ_FORMS}; a directory search needs every exclusion flag the reason lists.`,
+  DENY_ARGUMENTS: `${READ_WITH_TOOLS} In Bash, fix the argument the reason names. Read forms that pass: ${READ_FORMS}; directory searches get missing exclusions added for you unless the reason says to add them yourself.`,
   DENY_COMMAND: 'Allowed: pwd, ls, cat, head, tail, wc, rg, grep, `web-harness-read PATH` (plugin docs), and the approved `node .claude/scripts/<validator>.mjs` / `web-harness-script <name>` checks. '
-    + 'For anything else use the Read/Grep/Glob tools.',
+    + 'For anything else use the Read/Grep/Glob tools — instead of find or ls -R use Glob, instead of sed -n use Read with offset/limit.',
   DENY_NETWORK: 'Raw git/network/package commands are not available to subagents. For git use the typed runner: '
     + '`node .claude/scripts/run-git-inspection.mjs --project . --operation diff-stat` (operations: status, diff-stat, diff-names, diff, log, ls-files; optional --base <ref>; '
     + 'plugin form `web-harness-script run-git-inspection …`). Installs go through `run-package-operation.mjs` where your role allows it, else the main thread.',
@@ -1119,4 +1168,6 @@ export const bashPolicyRemedy = code => BASH_POLICY_REMEDY[code] ?? null
 // 사람의 승인을 대신하는 flag — 프로젝트 코드를 이 머신에서 실행하거나 보안 finding을 인수한다. 이 flag가 붙은
 // Bash는 에이전트 종류와 무관하게 사용자 확인을 거친다(`enforce-human-approval.mjs`).
 export const HUMAN_APPROVAL_FLAGS = ['--allow-host-execution', '--accept-workflow-findings']
+// enforce-human-approval.mjs가 확인(ask)을 띄우는 명령 문자열의 단서 — 보호 제외 자동 추가는 이 단서가 보이면 하지 않는다.
+export const APPROVAL_HOOK_TERMS = /--allow-host-execution|--accept-workflow-findings|migrate-profile-lock|codex-cross-review|import-source|widen-change-scope|host-execution-grant|workflow-security-acceptance/
 export const humanApprovalFlagsIn = command => HUMAN_APPROVAL_FLAGS.filter(flag => String(command ?? '').includes(flag))

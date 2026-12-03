@@ -316,9 +316,10 @@
     },
     {
       "id": "recursive-content-search",
-      "expect": "DENY",
-      "code": "DENY_ARGUMENTS",
-      "command": "rg password .claude/skills"
+      "expect": "ALLOW",
+      "code": "ALLOW_EXCLUSIONS_ADDED",
+      "command": "rg password .claude/skills",
+      "updatedCommand": "rg password .claude/skills -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
     },
     {
       "id": "arbitrary-node",
@@ -364,9 +365,10 @@
     },
     {
       "id": "recursive-search-missing-one-guard",
-      "expect": "DENY",
-      "code": "DENY_ARGUMENTS",
-      "command": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*'"
+      "expect": "ALLOW",
+      "code": "ALLOW_EXCLUSIONS_ADDED",
+      "command": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*'",
+      "updatedCommand": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
     },
     {
       "id": "recursive-search-hidden-flag-blocked",
@@ -448,9 +450,10 @@
     },
     {
       "id": "grep-recursive-missing-dir-guard",
-      "expect": "DENY",
-      "code": "DENY_ARGUMENTS",
-      "command": "grep -rn token .claude/scripts --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules"
+      "expect": "ALLOW",
+      "code": "ALLOW_EXCLUSIONS_ADDED",
+      "command": "grep -rn token .claude/scripts --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules",
+      "updatedCommand": "grep -rn token .claude/scripts --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules --exclude-dir=.git"
     },
     {
       "id": "grep-directory-without-recursive",
@@ -763,6 +766,116 @@
       "code": "DENY_VALIDATION_COMMAND",
       "agentType": "plan-reviewer",
       "command": "web-harness-script validate-handoff-readiness --help --json"
+    },
+    {
+      "id": "rg-context-lines",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "rg -n -A 3 -B2 -C1 token .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rg-context-value-must-be-number",
+      "expect": "DENY",
+      "code": "DENY_ARGUMENTS",
+      "command": "rg -n -A x token .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rg-only-matching",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "rg -n -o 'tok[a-z]+' .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "grep-attached-context",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "grep -n -C3 token .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rg-exclusions-cannot-follow-option-end",
+      "expect": "DENY",
+      "code": "DENY_ARGUMENTS",
+      "command": "rg -n token -- .claude/scripts"
+    },
+    {
+      "id": "rg-missing-exclusions-hidden-still-blocked",
+      "expect": "DENY",
+      "code": "DENY_ARGUMENTS",
+      "command": "rg -n --hidden token .claude/scripts"
+    },
+    {
+      "id": "double-quote-literal-backslash",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "grep -n \"token\\|policy\" .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "double-quote-escaped-dollar-blocked",
+      "expect": "DENY",
+      "code": "DENY_SHELL_EXPANSION",
+      "command": "rg -n \"a\\$b\" .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "double-quote-escaped-quote-blocked",
+      "expect": "DENY",
+      "code": "DENY_SHELL_EXPANSION",
+      "command": "rg -n \"a\\\"b\" .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "double-quote-backslash-space-blocked",
+      "expect": "DENY",
+      "code": "DENY_SHELL_EXPANSION",
+      "command": "rg -n \"a\\ b\" .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rg-include-glob-after-exclusions-rewritten",
+      "expect": "ALLOW",
+      "code": "ALLOW_EXCLUSIONS_ADDED",
+      "command": "rg -n -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*' -g '*.md' token .claude/skills",
+      "updatedCommand": "rg -n -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*' -g '*.md' token .claude/skills -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
+    },
+    {
+      "id": "rg-include-glob-before-exclusions",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "rg -n -g '*.md' -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*' token .claude/skills"
+    },
+    {
+      "id": "grep-include-after-exclusions-rewritten",
+      "expect": "ALLOW",
+      "code": "ALLOW_EXCLUSIONS_ADDED",
+      "command": "grep -rn token .claude/scripts '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs'",
+      "updatedCommand": "grep -rn token .claude/scripts '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs' '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules"
+    },
+    {
+      "id": "rg-backslash-pipe-blocked",
+      "expect": "DENY",
+      "code": "DENY_ARGUMENTS",
+      "command": "rg -n 'token\\|policy' .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rg-fixed-strings-backslash-pipe",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "rg -n -F 'a\\|b' .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "rewrite-skipped-when-user-confirmation-applies",
+      "expect": "DENY",
+      "code": "DENY_ARGUMENTS",
+      "command": "rg -n import-source .claude/scripts"
+    },
+    {
+      "id": "double-quote-escaped-backtick-blocked",
+      "expect": "DENY",
+      "code": "DENY_SHELL_EXPANSION",
+      "command": "grep -n \"a\\`b\" .claude/scripts/global-bash-policy-lib.mjs"
+    },
+    {
+      "id": "double-quote-escaped-backslash-blocked",
+      "expect": "DENY",
+      "code": "DENY_SHELL_EXPANSION",
+      "command": "grep -n \"a\\\\\\\\b\" .claude/scripts/global-bash-policy-lib.mjs"
     }
   ]
 }

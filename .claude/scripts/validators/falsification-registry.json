@@ -6193,6 +6193,46 @@
       "replace": "  writeJson(root, registrationPath(ticketKey), registration)",
       "test": ".claude/scripts/test-ticket-seed.mjs",
       "why": "등록 기록이 결정 목록을 가리키지 않으면 확인 전에 정한 설계 문서 결정이 /wh change 설계 단계에 닿지 않는다"
+    },
+    {
+      "id": "bash-exclusions-rewrite-reevaluated",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "  const decision = evaluateGlobalBashPolicy({...input, tool_input: updatedInput}, {...options, exclusionsAdded: true})",
+      "replace": "  const decision = {allowed: true}",
+      "test": ".claude/scripts/test-global-bash-policy.mjs",
+      "why": "보호 제외를 붙인 명령을 다시 판정하지 않으면 붙인 뒤 정책 상한을 넘는 명령이 그대로 열린다"
+    },
+    {
+      "id": "verifier-hook-emits-exclusions",
+      "file": ".claude/scripts/enforce-verifier-bash.mjs",
+      "find": "    if (policy.updatedInput) process.stdout.write(`${JSON.stringify(exclusionsOutput(policy))}\\n`)",
+      "replace": "    // 출력 없음",
+      "test": ".claude/scripts/test-deny-remedies.mjs",
+      "why": "플러그인 판본의 유일한 Bash 훅이 바뀐 입력을 내지 않으면 보호 제외 없이 원래 명령이 실행된다"
+    },
+    {
+      "id": "bash-exclusions-must-follow-includes",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "  return required.filter(value => ordered.lastIndexOf(value) <= lastInclude)",
+      "replace": "  return required.filter(value => !ordered.includes(value))",
+      "test": ".claude/scripts/test-global-bash-policy.mjs",
+      "why": "rg·GNU grep은 뒤에 온 패턴이 이긴다 — 보호 제외가 포함 glob보다 앞에 있으면 비밀 이름 파일이 다시 검색된다"
+    },
+    {
+      "id": "global-hook-emits-exclusions",
+      "file": ".claude/scripts/enforce-global-bash-policy.mjs",
+      "find": "  if (decision.updatedInput && !VERIFIER_HOOK_AGENTS(agentType)) process.stdout.write(`${JSON.stringify(exclusionsOutput(decision))}\\n`)",
+      "replace": "  // 출력 없음",
+      "test": ".claude/scripts/test-deny-remedies.mjs",
+      "why": "verifier 훅 밖 서브에이전트에서 전역 훅이 바뀐 입력을 내지 않으면 원래 명령이 보호 제외 없이 실행된다"
+    },
+    {
+      "id": "rg-backslash-pipe-blocked",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "  if (!fixedStrings && expressions.some(pattern => pattern.includes('\\\\|'))) {",
+      "replace": "  if (false) {",
+      "test": ".claude/scripts/test-global-bash-policy.mjs",
+      "why": "rg에서 \\|는 글자 |라 대체 검색이 조용히 0건이 되고 에이전트는 '사용처 없음'으로 읽는다"
     }
   ]
 }

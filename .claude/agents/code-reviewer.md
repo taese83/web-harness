@@ -122,7 +122,7 @@ brief(1)·`ALLOWED_PATHS`(3)·8의 승격 QA 증거 조항은 그대로. 바뀐 
 8. **CJK IME 검사** — 이중 등록 및 검색 끊김 버그:
    - Grep 도구로 `e\.key.*Enter|isComposing` 패턴을 `src/`에서 검색 — Enter 핸들러와 isComposing 가드 대조
    - `onKeyDown`에서 `e.key === 'Enter'`를 쓰면서 `e.nativeEvent.isComposing` 체크 없으면 WARN
-   - `onChange.*setSearchParams\|setSearchParams.*onChange` — URL 파라미터를 onChange에서 직접 업데이트하면 한글 IME 끊김. `localSearch` + `compositionEnd` 패턴 필요. WARN
+   - `onChange.*setSearchParams|setSearchParams.*onChange` — URL 파라미터를 onChange에서 직접 업데이트하면 한글 IME 끊김. `localSearch` + `compositionEnd` 패턴 필요. WARN
    - 수정 패턴: `if (e.key === 'Enter' && !e.nativeEvent.isComposing)` / 검색: `.claude/skills/component-gen/references/input-focus-ime.md` 참조
 9. **persist 안전성 검사**:
    - Grep 도구로 `persist(` 사용처를 `src/`에서 목록화
