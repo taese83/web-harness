@@ -15,7 +15,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createJiraStub} from './ticket/jira-memory-stub.mjs'
 import {createJiraProvider} from './ticket/provider-jira-exec.mjs'
-import {pickupOutcome, runWorkPickup} from './ticket/work-pickup-run.mjs'
+import {nextAfterPickup, pickupOutcome, runWorkPickup} from './ticket/work-pickup-run.mjs'
 import {runWorkLink} from './ticket/work-link-run.mjs'
 import {runWorkBoard} from './ticket/work-board.mjs'
 import {assessmentDigest, assessmentPath, registrationPath} from './ticket/ticket-work.mjs'
@@ -80,6 +80,10 @@ test('사람 티켓만 쓰는 팀: 배정이 먼저, 요청은 확인 뒤, 임�
     const started = await pickup(owner, empty, {assessment: assessmentDigest((judge(owner, empty, assessment(empty, {acceptance: '빈 목록이면 안내 문구'})),
       assessment(empty, {acceptance: '빈 목록이면 안내 문구'})))})
     assert.equal(pickupOutcome(started), 'started', JSON.stringify(started.bounce ?? started.errors))
+    // 착수 결과가 다음 작성자를 싣는다 — 메인이 직접 구현하지 않게(스팩 승인이 필요 없는 티켓은 바로 developer).
+    assert.equal(started.changeScope.specApproval === 'required' ? started.next?.step : started.next?.agent,
+      started.changeScope.specApproval === 'required' ? 'spec-approval' : 'developer', JSON.stringify(started.next))
+    assert.match(started.next.guidance, /developer 스폰/)
 
     // (2) 착수 불가 — 요청 코멘트를 먼저 보여 주고(쓰기 0), 확인한 뒤에만 남긴다. 배정은 그대로다.
     const blocked = {...assessment(pay, {acceptance: '-'}), verdict: 'needs-planning', writePaths: [], acceptance: [], testItems: [],
@@ -195,4 +199,12 @@ test('사람 티켓만 쓰는 팀: 배정이 먼저, 요청은 확인 뒤, 임�
   } finally {
     rmSync(base, {recursive: true, force: true})
   }
+})
+
+test('착수 뒤 다음 걸음: 스팩 승인이 남았으면 승인, 아니면 developer — 어느 쪽이든 메인은 source를 쓰지 않는다', () => {
+  const approval = nextAfterPickup({specApproval: 'required'})
+  assert.equal(approval.step, 'spec-approval')
+  assert.equal(approval.agent, undefined, '스팩 승인 전에 developer를 부르게 했다')
+  for (const scope of [{specApproval: 'not-needed'}, {specApproval: null}, {}]) assert.equal(nextAfterPickup(scope).agent, 'developer', JSON.stringify(scope))
+  for (const next of [approval, nextAfterPickup({})]) assert.match(next.guidance, /메인은 셸로도 source를 쓰지 않는다/)
 })

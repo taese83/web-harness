@@ -23,6 +23,17 @@ import {normalizeLayerPath, testLayerPaths} from '../agent-registry.mjs'
 // 메인 문맥이 커져 호출마다 그 전체를 다시 읽는다(실측 2026-09-29: 14.5시간 한 세션, 메인이 비용의 51%·문맥 965K).
 export const SESSION_HINT = '새 티켓은 새 세션(/clear 또는 새 대화)에서 시작하면 비용이 준다 — 이어갈 상태는 _workspace 파일에 있다.'
 
+/**
+ * 착수 뒤 다음 걸음(순수) — 메인이 직접 구현하지 않게 작성자를 결과에 싣는다. 스팩 승인이 남은 티켓은 승인이 먼저다.
+ * 차단이 아니라 안내다: 메인의 Edit·Write를 막는 훅은 셸 쓰기로 옮겨 갈 뿐이다(protected-core §4).
+ */
+export const nextAfterPickup = changeScope => {
+  const writer = '구현·수정은 developer 스폰이 한다 — 메인은 셸로도 source를 쓰지 않는다'
+  return changeScope?.specApproval === 'required'
+    ? {step: 'spec-approval', contract: '.claude/skills/web-orchestrator/references/change-lane-checkpoint.md', guidance: `구현 전에 /wh change 1-A 스팩 승인을 받는다. 그 뒤 ${writer}.`}
+    : {agent: 'developer', contract: '.claude/skills/web-orchestrator/references/iterate-lane-card.md', guidance: `${writer}(범위는 change-scope).`}
+}
+
 const readJson = (root, relative) => {
   const path = join(root, relative)
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null
@@ -251,5 +262,5 @@ export async function runWorkPickup({root, ticketKey, developer, flags = {}, io 
   const written = cli.writeChangeScopeFile(root, pick.changeScope)
   // 무엇을 보고 판정했는지 결과에 남긴다 — 재지 못한 것(`statusUnknown`)을 「깨끗하다」로 접지 않는다.
   return {ok: true, mode: 'work', dryRun: false, assignment, transition, changeScope: pick.changeScope, changeScopePath: written, freshness, trackerRead: trackerDone.read, worktree: working, ...(ticket.extra ?? {}),
-    sessionHint: SESSION_HINT}
+    next: nextAfterPickup(pick.changeScope), sessionHint: SESSION_HINT}
 }

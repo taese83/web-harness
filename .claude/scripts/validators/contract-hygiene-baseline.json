@@ -3,7 +3,7 @@
   "promptBytes": {
     ".claude/agents/code-reviewer.md": 28651,
     ".claude/agents/design-preview-builder.md": 21398,
-    ".claude/skills/team-flow/SKILL.md": 29383
+    ".claude/skills/team-flow/SKILL.md": 29379
   },
   "alwaysRead": {
     "api-connect": 0,
