@@ -74,6 +74,8 @@ const decide = input => {
     // Codex CLI 전역 설치 — 외부 패키지를 이 PC에 설치한다.
     if (/codex-cross-review\.mjs/.test(command) && hasFlag(command, '--install')) return ask('codex-cross-review --install(Codex CLI 전역 설치)')
     if (/import-source\.mjs/.test(command)) return ask('import-source(프로젝트 밖 파일을 _workspace/00_source로 복사)')
+    // 기획 저장소 만들기·초기화 — 회사 GitHub에 저장소를 만들거나 main에 올린다. 기획자가 확인했다는 flag를 모델이 스스로 붙이지 못하게.
+    if (/planner-setup/.test(command) && (hasFlag(command, '--create') || hasFlag(command, '--init'))) return ask('planner-setup --create/--init(회사 GitHub에 기획 저장소를 만들거나 초기화해 main에 올림)')
     if (/widen-change-scope/.test(command) && hasFlag(command, '--apply')) return ask('widen-change-scope --apply(이번 라운드 쓰기 범위 넓히기)')
     // 셸 리다이렉트·복사로 기록 파일을 만드는 형제 경로 — 이름이 명령에 보이면 확인한다(읽기·삭제 오탐은 무해).
     const named = APPROVAL_RECORDS.find(path => mayWriteRecord(command, path.split('/').at(-1)))

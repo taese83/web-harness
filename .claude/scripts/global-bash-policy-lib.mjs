@@ -1169,5 +1169,5 @@ export const bashPolicyRemedy = code => BASH_POLICY_REMEDY[code] ?? null
 // Bash는 에이전트 종류와 무관하게 사용자 확인을 거친다(`enforce-human-approval.mjs`).
 export const HUMAN_APPROVAL_FLAGS = ['--allow-host-execution', '--accept-workflow-findings']
 // enforce-human-approval.mjs가 확인(ask)을 띄우는 명령 문자열의 단서 — 보호 제외 자동 추가는 이 단서가 보이면 하지 않는다.
-export const APPROVAL_HOOK_TERMS = /--allow-host-execution|--accept-workflow-findings|migrate-profile-lock|codex-cross-review|import-source|widen-change-scope|host-execution-grant|workflow-security-acceptance/
+export const APPROVAL_HOOK_TERMS = /planner-setup|--allow-host-execution|--accept-workflow-findings|migrate-profile-lock|codex-cross-review|import-source|widen-change-scope|host-execution-grant|workflow-security-acceptance/
 export const humanApprovalFlagsIn = command => HUMAN_APPROVAL_FLAGS.filter(flag => String(command ?? '').includes(flag))

@@ -55,7 +55,7 @@ pnpm run ci
 
 green 실행은 다음을 검증한다:
 
-- 19 skills <!-- inventory:skills -->
+- 20 skills <!-- inventory:skills -->
 - 29 agents <!-- inventory:agents -->
 - 2개 built-in 프로필: `vite-serverless-hybrid`는 `certified`, `react-vite-spa`는
   `compatible`(Next.js 프로필은 은퇴 — 잠긴 프로필은 `ADAPTER_RETIRED`로 거절). `certified` 라벨은 격리-CI 증거(`validate-certified-evidence`)에 기계로 결박돼

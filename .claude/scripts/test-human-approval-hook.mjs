@@ -95,3 +95,11 @@ test('프로필 잠금 마이그레이션 적용은 사용자 확인이고, 미�
   assert.match(decide('node .claude/scripts/migrate-profile-lock.mjs --apply --project-root .'), /"permissionDecision":"ask"/)
   assert.equal(decide('web-harness-script migrate-profile-lock --project-root .'), '')
 })
+
+test('기획 저장소를 만들거나 초기화하는 planner-setup은 사용자 확인이고, 묻기만 하는 호출은 관여하지 않는다', () => {
+  const decide = command => run({tool_name: 'Bash', tool_input: {command}, cwd: '/p'}).stdout
+  assert.match(decide('web-harness-script planner-setup connect --product https://h/o/shop --create'), /"permissionDecision":"ask"/)
+  assert.match(decide('node .claude/scripts/planner-setup.mjs connect --product https://h/o/shop --init --json'), /"permissionDecision":"ask"/)
+  assert.equal(decide('web-harness-script planner-setup connect --product https://h/o/shop --json'), '')
+  assert.equal(decide('web-harness-script planner-setup sync'), '')
+})

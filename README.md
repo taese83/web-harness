@@ -58,7 +58,7 @@ pnpm run ci
 
 A green run verifies:
 
-- 19 skills <!-- inventory:skills -->
+- 20 skills <!-- inventory:skills -->
 - 29 agents <!-- inventory:agents -->
 - 2 built-in profiles: `vite-serverless-hybrid` is `certified`; `react-vite-spa` is
   `compatible` (the Next.js profile is retired — a locked one is rejected as `ADAPTER_RETIRED`). The `certified` label is machine-bound to isolated-CI

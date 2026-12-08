@@ -128,6 +128,10 @@
 					{
 						"type": "command",
 						"command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/enforce-human-approval.mjs"
+					},
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/enforce-planner-readonly.mjs"
 					}
 				]
 			}

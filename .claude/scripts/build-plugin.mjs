@@ -78,6 +78,8 @@ const PLUGIN_HOOKS = [
   ['Bash', 'remind-commit-review.mjs'],
   // 승인 flag·승인 기록 쓰기는 사람 확인을 거친다 — 전역 Bash 정책이 없는 플러그인 판본에도 실어야 한다.
   ['Bash|Write|Edit', 'enforce-human-approval.mjs'],
+  // 기획 저장소(source.json 표지)에서 제품 클론 product/는 읽기 전용이다 — 표지가 없는 세션에는 관여하지 않는다.
+  ['Bash|Write|Edit', 'enforce-planner-readonly.mjs'],
   ['Write|Edit', 'enforce-ai-safety.mjs'],
   ['Write|Edit', 'enforce-agent-ownership.mjs'],
   ['Write|Edit', 'enforce-release-gate.mjs'],
@@ -378,6 +380,7 @@ These are the commands you invoke directly, and the only ones in the \`/${PLUGIN
 | \`/${PLUGIN_NAME}:wh\` | **The single entry point.** Judges the lane and shows it: \`/${PLUGIN_NAME}:wh plan\` (planning only, stops at the plan-reviewer readiness gate) · \`/${PLUGIN_NAME}:wh new\` (plan → design → dev → QA) · \`/${PLUGIN_NAME}:wh change\` (add behaviour) · \`/${PLUGIN_NAME}:wh fix\` · \`/${PLUGIN_NAME}:wh verify\`. Force a lane by leading with it; plugin skills are always namespaced. |
 | \`/${PLUGIN_NAME}:team-flow\` | Ticket-based team development — decompose a reviewed plan into WORK items, publish them to GitHub Issues or Jira, pick them up and complete them with PRs. |
 | \`/${PLUGIN_NAME}:pr-drafter\` | Draft a PR description from the current branch diff, with before/after evidence and merge danger (one-way vs two-way door). |
+| \`/${PLUGIN_NAME}:planner\` | Planner mode for non-developer planners — connect the product repo and keep a map of its current screens in a separate \`<product>-plan\` repo; every line cites a product file and line that exist, or says \"확인 필요\" (existence is checked, not whether the code supports the claim). Change plans and screen previews are not built yet. |
 | \`/${PLUGIN_NAME}:retro\` | Review a finished session, PR, or QA round and propose environment fixes (checks, reviewer criteria, pointers) so the same finding is not made twice. |
 | \`/${PLUGIN_NAME}:web-console\` | Open the approval-gated local Console for the current project. |
 | \`/${PLUGIN_NAME}:project-init\` | Scaffold an empty project skeleton only (no planning/QA gates). |
