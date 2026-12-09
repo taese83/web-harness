@@ -6297,6 +6297,150 @@
       "replace": "  return found ?? null",
       "test": ".claude/scripts/test-context-telemetry.mjs",
       "why": "같은 티켓을 다른 표기(pf-1·PF-1, #12·12)로 집으면 다른 티켓으로 알린다"
+    },
+    {
+      "id": "red-pair-test-unchanged",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "    if (Object.keys(before).some(path => digestsNow[path] !== before[path])) reasons.push('TEST_FILE_CHANGED')",
+      "replace": "    if (false) reasons.push('TEST_FILE_CHANGED')",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "red 뒤에 재현 테스트를 약화해 초록을 만들어도 짝으로 보고된다"
+    },
+    {
+      "id": "red-pair-non-test-changed",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "    if (!red?.productionFingerprint || red.productionFingerprint === productionFingerprintNow) reasons.push('NON_TEST_UNCHANGED')",
+      "replace": "    if (false) reasons.push('NON_TEST_UNCHANGED')",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "테스트 밖 파일을 바꾸지 않은 「수정」이 짝으로 보고된다"
+    },
+    {
+      "id": "red-pair-red-confirmed",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  if (!wellFormed || red.status !== 'RED_CONFIRMED')",
+      "replace": "  if (false)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "확인되지 않았거나 실행기가 쓰지 않은 red가 짝이 된다"
+    },
+    {
+      "id": "red-pair-stale",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "    if (!(age >= 0 && age <= RED_MAX_AGE_MS))",
+      "replace": "    if (false)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "오래된 red가 지금의 수정과 짝이 된다"
+    },
+    {
+      "id": "red-pair-green-pass",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  if (greenStatus !== 'PASS')",
+      "replace": "  if (false)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "실패한 수정 뒤 판정이 짝으로 보고된다"
+    },
+    {
+      "id": "red-pair-other-round",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  if ((red?.changeScopeDigest ?? null) !== changeScopeNow)",
+      "replace": "  if (false)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "앞 라운드의 red가 이번 라운드의 무관한 판정과 짝이 된다"
+    },
+    {
+      "id": "red-pair-sticky-only-after-pair",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  if (!red?.paired) {",
+      "replace": "  if (false) {",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "짝이 성립하기 전에도 테스트 불변·소스 변경 검사를 건너뛴다"
+    },
+    {
+      "id": "red-noisy-baseline",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "missing.length ? 'RED_NOT_OBSERVED' : otherFailures ? 'RED_NOISY' : 'RED_CONFIRMED'",
+      "replace": "missing.length ? 'RED_NOT_OBSERVED' : 'RED_CONFIRMED'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "시작 상태에 다른 실패가 섞여도 재현 확인이 된다 — 깨끗한 기준선 검사가 사라진다"
+    },
+    {
+      "id": "red-target-boundary",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "(?![A-Za-z0-9-])",
+      "replace": "(?=)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "TT-R1-10의 실패가 TT-R1-1의 재현으로 읽힌다"
+    },
+    {
+      "id": "red-suite-level-not-a-test",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": " && !SUITE_LEVEL.test(location.name ?? '')",
+      "replace": " && true",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "jest가 스위트를 불러오지 못한 줄이 이름 붙은 테스트 실패로 읽힌다"
+    },
+    {
+      "id": "red-unlocated-target",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  const unlocated = Object.keys(testFileDigests).length === 0 && verdict.status === 'RED_CONFIRMED'",
+      "replace": "  const unlocated = false",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "대상이 든 테스트 파일이 없어 짝 기준이 없는 red가 확인으로 남는다"
+    },
+    {
+      "id": "red-runner-wiring",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "const redFields = definition.testKind && receiptId !== 'coverage' ?",
+      "replace": "const redFields = false ?",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "실행기가 red 판정·짝을 receipt에 싣지 않아도 순수 회귀만으로는 모른다"
+    },
+    {
+      "id": "red-runner-exit",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "if (redTargets) process.exit(receipts.every(receipt => receipt.red?.status === 'RED_CONFIRMED') ? 0 : 1)",
+      "replace": "if (redTargets) process.exit(0)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "재현되지 않은 red가 성공으로 끝나 developer가 다음 단계로 넘어간다"
+    },
+    {
+      "id": "red-runner-records-pair",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "    if (redPair.status === 'PAIRED' && !receipt.red.paired) {",
+      "replace": "    if (false) {",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "처음 성립한 짝이 남지 않아 같은 라운드의 리뷰 수정이 증명을 지운다"
+    },
+    {
+      "id": "red-runner-skips-release-evidence",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "  if (runAll) return {}",
+      "replace": "  if (false) return {}",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "배포 증거(--all)에 알림 경로가 섞인다"
+    },
+    {
+      "id": "red-runner-usage-guard",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "if (redTargets && (allRequested || selectedCheck === null || reviewPacketRequested)) {",
+      "replace": "if (false) {",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "--red가 배포 증거·리뷰 묶음 판정과 섞인다"
+    },
+    {
+      "id": "red-bash-policy-test-check",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "    if (!exactPair(commandArgs.slice(0, 2), '--check', new Set(['test', 'browser']))) return false",
+      "replace": "    if (false) return false",
+      "test": ".claude/scripts/test-verifier-bash.mjs",
+      "why": "--red가 테스트가 아닌 check에 붙어 developer 셸을 통과한다"
+    },
+    {
+      "id": "red-verifier-blocked",
+      "file": ".claude/scripts/enforce-verifier-bash.mjs",
+      "find": "  if (!writer && script === '.claude/scripts/run-quality-gates.mjs' && tokens.includes('--red')) {",
+      "replace": "  if (false) {",
+      "test": ".claude/scripts/test-verifier-bash.mjs",
+      "why": "검증 에이전트가 수정 뒤에 --red를 돌려 확인된 red를 덮는다"
     }
   ]
 }

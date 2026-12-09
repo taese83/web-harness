@@ -49,6 +49,8 @@ import {
   validateWorkflowSecurityProjects,
 } from './workflow-security-lib.mjs'
 import {parseCoverageSummary, parseFailureLocations, parseTestSummary} from './quality-output-summary-lib.mjs'
+import {buildRedRecord, changeScopeDigest, currentDigests, isTestSidePath, pairRed, parseRedTargets, testPathKind} from './red-receipt-lib.mjs'
+import {atomicWriteProjectFile, readOptionalProjectRegularFile} from './safe-project-file-lib.mjs'
 const BASE_CHECKS = new Map([
   ['build', {scripts: ['build'], timeoutMs: 600_000}],
   ['typecheck', {scripts: ['typecheck'], timeoutMs: 600_000}],
@@ -76,6 +78,11 @@ if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
   --failure-summary  With --check: write failure locations to _workspace/04_qa/failure-summary.json.
   --review-packet    With --check: write the receipt into _workspace/04_qa/review-packet/gates/ instead of
                      evidence/ (prepare-review-packet uses this — the result lives only in that packet).
+  --red <ids>        With --check test|browser, before fixing a bug: run the suite with only the reproduction test
+                     added (its name cites the ID, e.g. TT-R1-1) and write evidence/red/<check>.json.
+                     Exit 0 only when every ID failed and nothing else did (RED_CONFIRMED). A later run of the
+                     same check without --red carries redPair: PAIRED · UNPAIRED (reasons) · OTHER_ROUND (the change
+                     brief changed since red) · null (no red). A notice, not a gate; --all never carries it.
 
 Approval flags — only after the USER explicitly approved this action in this conversation.
 Approving the spec or "the recommended defaults" is not approval to run project code.
@@ -98,10 +105,11 @@ let hostExecutionApproved = false
 let failureSummaryRequested = false
 let workflowAcceptanceRequested = false
 let reviewPacketRequested = false
+let redTargets = null
 const seenOptions = new Set()
 for (let index = 0; index < args.length; index += 1) {
   const option = args[index]
-  if (!['--project', '--check', '--all', '--allow-host-execution', '--failure-summary', '--accept-workflow-findings', '--review-packet'].includes(option) || seenOptions.has(option)) {
+  if (!['--project', '--check', '--all', '--allow-host-execution', '--failure-summary', '--accept-workflow-findings', '--review-packet', '--red'].includes(option) || seenOptions.has(option)) {
     process.stderr.write(`Unknown or duplicate quality runner option: ${option}\n`)
     process.exit(2)
   }
@@ -118,9 +126,21 @@ for (let index = 0; index < args.length; index += 1) {
       process.exit(2)
     }
     if (option === '--project') projectValue = value
-    else selectedCheck = value
+    else if (option === '--red') {
+      const parsed = parseRedTargets(value)
+      if (!parsed.ok) {
+        process.stderr.write(`${parsed.error}\n`)
+        process.exit(2)
+      }
+      redTargets = parsed.targets
+    } else selectedCheck = value
     index += 1
   }
+}
+// 수정 전 실행은 단일 테스트 check다 — 배포 증거(--all)·리뷰 묶음 판정과 섞이지 않게 evidence/red/에만 남는다.
+if (redTargets && (allRequested || selectedCheck === null || reviewPacketRequested)) {
+  process.stderr.write('--red works with --check test|browser only, without --review-packet.\n')
+  process.exit(2)
 }
 if (allRequested && selectedCheck) {
   process.stderr.write('--all and --check are mutually exclusive.\n')
@@ -203,7 +223,8 @@ if (existsSync(nvmrcPath)) {
     }
   }
 }
-const evidenceSegments = reviewPacketRequested ? ['_workspace', '04_qa', 'review-packet', 'gates'] : ['_workspace', '04_qa', 'evidence']
+const evidenceSegments = reviewPacketRequested ? ['_workspace', '04_qa', 'review-packet', 'gates']
+  : redTargets ? ['_workspace', '04_qa', 'evidence', 'red'] : ['_workspace', '04_qa', 'evidence']
 const evidenceDirectory = evidenceSegments.reduce((parent, segment) => {
   const directory = join(parent, segment)
   if (!existsSync(directory)) mkdirSync(directory)
@@ -451,6 +472,10 @@ if (!runAll && !checks.has(selectedCheck)) {
   process.stderr.write(`Unknown quality check: ${selectedCheck ?? '<missing>'}\n`)
   process.exit(2)
 }
+if (redTargets && (!checks.get(selectedCheck).testKind || (checks.get(selectedCheck).receiptId ?? selectedCheck) === 'coverage')) {
+  process.stderr.write(`--red needs a test check (test, browser), not ${selectedCheck}.\n`)
+  process.exit(2)
+}
 // 인수 기록은 실제로 돌 check가 확정된 뒤에만 남긴다.
 if (pendingWorkflowAcceptance.length) {
   try {
@@ -624,11 +649,43 @@ const packageManagerSatisfied = packageJson.packageManager ? pinnedResolution.ma
 const gitCommit = null
 const discoveredTests = kind => {
   if (!kind) return []
-  return listSourceFiles(projectRoot).filter(relativePath => {
-    const isBrowser = /(?:^|\/)e2e\/.*\.spec\.[jt]sx?$/.test(relativePath)
-    if (kind === 'browser') return isBrowser
-    return !isBrowser && /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec)\.[jt]sx?)$/.test(relativePath)
-  })
+  return listSourceFiles(projectRoot).filter(relativePath => testPathKind(relativePath) === (kind === 'browser' ? 'browser' : 'unit'))
+}
+// 수정 전(--red) 실행이면 그 판정을, 아니면 남아 있는 red receipt와의 짝을 싣는다 — 둘 다 receipt status를 바꾸지 않는다(알림).
+// 배포 증거(--all)에는 싣지 않는다. 알림 경로의 오류가 게이트 실행을 멈추지 않게 짝 판정 전체를 감싼다.
+const RED_RECEIPT_DIRECTORY = '_workspace/04_qa/evidence/red'
+const redEvidenceFor = ({receiptId, status, stdout, stderr, sourceExclusions}) => {
+  const testFiles = listSourceFiles(projectRoot).filter(isTestSidePath)
+  const productionFingerprint = () =>
+    computeSourceFingerprint(projectRoot, {excludePaths: [...sourceExclusions, ...testFiles, '_workspace']})
+  if (redTargets) {
+    const locations = status === 'FAIL' ? parseFailureLocations(`${stdout}\n${stderr}`, {projectRoot}) : []
+    return {red: buildRedRecord({projectRoot, targets: redTargets, runStatus: status, locations, testFiles, productionFingerprint: productionFingerprint()})}
+  }
+  if (runAll) return {}
+  const relativePath = `${RED_RECEIPT_DIRECTORY}/${receiptId}.json`
+  try {
+    const source = readOptionalProjectRegularFile(projectRoot, relativePath, {maxBytes: 2 * 1024 * 1024})
+    if (source === null) return {redPair: null}
+    const receipt = JSON.parse(source.toString('utf8'))
+    const fingerprintNow = productionFingerprint()
+    const redPair = pairRed({
+      receipt,
+      greenStatus: status,
+      digestsNow: currentDigests(projectRoot, Object.keys(receipt?.red?.testFileDigests ?? {})),
+      productionFingerprintNow: fingerprintNow,
+      changeScopeNow: changeScopeDigest(projectRoot),
+    })
+    // 처음 성립한 짝을 red receipt에 남긴다 — 같은 라운드의 리뷰 수정이 그 증명을 지우지 않게.
+    if (redPair.status === 'PAIRED' && !receipt.red.paired) {
+      receipt.red.paired = {at: new Date().toISOString(), productionFingerprint: fingerprintNow}
+      atomicWriteProjectFile(projectRoot, relativePath, `${JSON.stringify(receipt, null, 2)}\n`)
+      redPair.pairedAt = receipt.red.paired.at
+    }
+    return {redPair}
+  } catch {
+    return {redPair: {status: 'UNPAIRED', reasons: ['RED_UNREADABLE'], targets: [], redCompletedAt: null, pairedAt: null}}
+  }
 }
 const executeCheck = (id, definition) => {
   const receiptId = definition.receiptId ?? id
@@ -774,6 +831,7 @@ const executeCheck = (id, definition) => {
   if (failureSummaryRequested && status !== 'PASS') {
     failureLocations.push({check: receiptId, status, failures: parseFailureLocations(`${stdout}\n${stderr}`, {projectRoot})})
   }
+  const redFields = definition.testKind && receiptId !== 'coverage' ? redEvidenceFor({receiptId, status, stdout, stderr, sourceExclusions}) : {}
   return {
     schemaVersion: 2,
     runner: 'web-harness-quality-gate',
@@ -830,6 +888,7 @@ const executeCheck = (id, definition) => {
     // 출력 원문은 싣지 않는다 — 판정에 필요한 수만 뽑는다(jest는 요약을 stderr로 낸다).
     testSummary: definition.testKind ? parseTestSummary(`${stdout}\n${stderr}`, definition.testKind) : null,
     coverageSummary: receiptId === 'coverage' ? parseCoverageSummary(`${stdout}\n${stderr}`) : null,
+    ...redFields,
     stdoutSha256: sha256(stdout),
     stderrSha256: sha256(stderr),
     stdoutTail: '',
@@ -910,6 +969,14 @@ for (const receipt of receipts) {
   }
   process.stdout.write(`${receipt.id}: ${receipt.status} (${receipt.command})\n`)
   if (receipt.blockedReason) process.stderr.write(`${receipt.id}: ${receipt.blockedReason}\n`)
+  if (receipt.red) {
+    const {status, missing, otherFailures} = receipt.red
+    process.stdout.write(`red: ${status} (${receipt.red.targets.join(', ')}${missing.length ? ` · did not fail: ${missing.join(', ')}` : ''}${otherFailures ? ` · other failures: ${otherFailures}` : ''}${receipt.red.reason ? ` · ${receipt.red.reason}` : ''})\n`)
+  }
+  if (receipt.redPair) {
+    const {status, reasons, targets} = receipt.redPair
+    process.stdout.write(`red-pair: ${status} [${targets.join(', ')}]${reasons.length ? ` (${reasons.join(', ')})` : ''}\n`)
+  }
 }
 
 // 영수증이 아니다 — evidence/ 밖(_workspace/04_qa/는 소스 지문 제외)에 덮어쓴다. 통과면 지운다.
@@ -920,4 +987,6 @@ if (failureSummaryRequested) {
 }
 
 rmSync(sandboxHome, {recursive: true, force: true})
+// 수정 전 실행은 실패가 기대값이다 — 대상만 실패했을 때(RED_CONFIRMED) 성공이다.
+if (redTargets) process.exit(receipts.every(receipt => receipt.red?.status === 'RED_CONFIRMED') ? 0 : 1)
 if (receipts.some(receipt => receipt.status !== 'PASS')) process.exit(1)

@@ -256,7 +256,8 @@ const index = {
     'impact.txt': '0 = 사용처 목록(근사), 2 = 확인 불가',
     'merge-focus.*': '진행 중인 merge에만 있다. 0 = 볼 파일 목록·그 diff, 2 = 확인 불가(diff.patch 전체가 범위)',
     'handoff-*.json': '0 = HOLE 없음, 1 = HOLES(파일의 JSON을 그대로 옮긴다), 2 = 기계 판정 미수행',
-    'gates/*.json': '이 트리에서 돌린 판정(receipt) — 판정은 파일의 status다: PASS · FAIL(위반) · BLOCKED(환경). 파일 없음·exit 2(실행 전 거부)는 BLOCKED',
+    'gates/*.json': '이 트리에서 돌린 판정(receipt) — 판정은 파일의 status다: PASS · FAIL(위반) · BLOCKED(환경). 파일 없음·exit 2(실행 전 거부)는 BLOCKED. ' +
+      'test·browser의 redPair는 bug-fix 재현 짝이다(알림): PAIRED · UNPAIRED(reasons) · OTHER_ROUND(앞 라운드의 red) · null(red 없음)',
   },
   note: '묶음은 generatedAt 시점의 트리만 담는다 — 수정 뒤 재확인이면 메인이 다시 만든다.',
   entries,

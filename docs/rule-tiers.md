@@ -98,6 +98,7 @@
 | CSP Report-Only 위반(preview에서 e2e가 수집) ★ | `security-headers.md` |
 | 미사용 파일·export·의존성(knip, 있음/없음) ★ | `run-quality-gates --check deadcode` |
 | 테스트 정직성 — 소스 텍스트 읽기·대상 자체 mock·구현 상수 되읽기 | `honest-test-lib.mjs` → `qa-test.md` |
+| bug-fix 재현 짝 — 수정 전 red receipt(`--red`)와 수정 뒤 test 판정의 `redPair`(같은 라운드·대상 테스트 파일 불변·테스트 밖 파일 변경·깨끗한 시작 상태) | `red-receipt-lib.mjs` → `gates/test.json` |
 | 공개 진입점(index) 우회 import — 다른 슬라이스의 하위 폴더, 레이어 트리 안 colocated 테스트 포함 | `validate-layer-boundaries.mjs` `deepImports` |
 | 레이어 방향 `NOT_DECLARED`·`INCOMPLETE` ★ | `validate-layer-boundaries.mjs` |
 | 디자인 부채 청구, 스펙 정합 note, 중복·재사용 리팩토링 제안 | 각 문서 |

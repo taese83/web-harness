@@ -85,6 +85,10 @@ try {
   if (writer && script === '.claude/scripts/run-quality-gates.mjs' && tokens.includes('--all')) {
     block(`Blocked: ${input.agent_type} runs one check at a time (--check <id>) — the full evidence set (--all) is the main thread's gate.`, 'WRITER_ALL_CHECKS')
   }
+  // 수정 전 재현(--red)은 고치는 쪽의 기록이다 — 검증 에이전트가 수정 뒤에 돌리면 확인된 red를 덮는다.
+  if (!writer && script === '.claude/scripts/run-quality-gates.mjs' && tokens.includes('--red')) {
+    block(`Blocked: ${input.agent_type} verifies after the fix — the before-fix red receipt (--red) is the developer's record.`, 'VERIFIER_RED_RECEIPT')
+  }
   if (script && VERIFIER_BLOCKED_SCRIPTS.has(script) && !writerPackageOperation) {
     block(`Blocked: ${input.agent_type} cannot invoke mutating control-plane runner ${script} — leave it to the main thread and note it in your report.`, 'MUTATING_RUNNER')
   }

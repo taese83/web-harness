@@ -24,6 +24,15 @@ test('verifier는 보호 exclude를 갖춘 재귀 grep을 실행할 수 있다(�
   }
 })
 
+test('수정 전 재현(--red)은 쓰는 에이전트의 기록이다 — verifier는 돌리지 못한다', () => {
+  const command = 'node .claude/scripts/run-quality-gates.mjs --project . --check test --red TT-R1-1'
+  assert.equal(run('integration-verifier', command.replace(' --red TT-R1-1', '')).status, 0, 'verifier가 실행기 자체를 못 돌리면 이 회귀는 공허하다')
+  const blocked = run('integration-verifier', command)
+  assert.equal(blocked.status, 2)
+  assert.match(blocked.stderr, /VERIFIER_RED_RECEIPT|before-fix red receipt/)
+  assert.equal(run('developer', command).status, 0)
+})
+
 test('verifier는 여전히 프로젝트 스크립트를 직접 실행하지 못한다', () => {
   const result = run('integration-verifier', 'pnpm run lint')
   assert.equal(result.status, 2)
@@ -33,6 +42,8 @@ test('developer 셸은 양성 목록만 — 실행기 --check·브로커 install
   const allowed = [
     'node .claude/scripts/run-quality-gates.mjs --project . --check test --failure-summary',
     'web-harness-script run-quality-gates --project . --check typecheck --failure-summary',
+    'node .claude/scripts/run-quality-gates.mjs --project . --check test --red TT-R1-1',
+    'node .claude/scripts/run-quality-gates.mjs --project . --check test --red TT-R1-1,TT-R1-2 --failure-summary',
     'node .claude/scripts/run-package-operation.mjs --project . --operation install',
     'web-harness-script run-package-operation --project . --operation lockfile',
     "rg -n 'token' .claude/agents/developer.md",
@@ -53,6 +64,11 @@ test('developer 셸은 양성 목록만 — 실행기 --check·브로커 install
     'web-harness-script run-package-operation --project . --operation husky-init',
     'node .claude/scripts/run-quality-gates.mjs --project . --all --failure-summary',
     'node .claude/scripts/run-quality-gates.mjs --project . --all',
+    // 수정 전 실행은 테스트 check에만, ID 모양으로만
+    'node .claude/scripts/run-quality-gates.mjs --project . --check typecheck --red TT-R1-1',
+    'node .claude/scripts/run-quality-gates.mjs --project . --check test --red tt',
+    'node .claude/scripts/run-quality-gates.mjs --project . --check test --red TT-R1-1 --red TT-R1-2',
+    'node .claude/scripts/run-quality-gates.mjs --project . --all --red TT-R1-1',
     'pnpm install', 'pnpm add left-pad@1.3.0', 'pnpm install --ignore-scripts --filter user', 'pnpm install --ignore-scripts --ignore-scripts',
     // verifier에게는 열린 검사 스크립트 중 파일·외부 상태를 바꾸는 것 — 쓰는 에이전트는 물려받지 않는다
     'node .claude/scripts/validate-development-readiness.mjs --project . --fix',

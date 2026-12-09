@@ -33,6 +33,7 @@
 | 10 | 완료 보고 | changed files · 보존 contract · scope deviation · 요청 외 변경 · evidence · 게이트 2종 상태 | `execution-contract.md` Iterate 6 |
 
 `fix`는 자기검사(`request-type-contract.md` — 하나라도 걸리면 `change`로 승격)를 통과한 뒤 2·3·5를 건너뛰고 유형별 보존 증거를 남긴다.
+`bug-fix`는 7에서 수정 전 `--red` receipt를, 8의 `redPair`를 보고한다(`minimal-change-contract.md` Verification 1).
 
 ## light — 기본값(제품 의도를 새로 정하지 않을 때)
 

@@ -2,6 +2,7 @@ import {realpathSync, statSync} from 'node:fs'
 import {extname, relative, resolve, sep} from 'node:path'
 import {scanDirectoryForSensitiveEntries} from './sensitive-access-policy-lib.mjs'
 import {attachedWorktreeRoots} from './worktree-roots-lib.mjs'
+import {MAX_RED_TARGETS, RED_TARGET_SHAPE} from './red-receipt-lib.mjs'
 
 const MAX_COMMAND_LENGTH = 8192
 const MAX_TOKENS = 128
@@ -494,6 +495,7 @@ const withoutDirectoryOption = (args, option, context) => {
   return [...args.slice(0, index), ...args.slice(index + 2)]
 }
 
+const RED_TARGETS = new RegExp(`^${RED_TARGET_SHAPE}(?:,${RED_TARGET_SHAPE}){0,${MAX_RED_TARGETS - 1}}$`)
 const qualityRunnerContract = (args, context) => {
   // 사용법은 부작용 없이 답한다 — 서브에이전트가 소스를 읽어 옵션을 알아내지 않게.
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return true
@@ -503,6 +505,13 @@ const qualityRunnerContract = (args, context) => {
   if (approvalIndexes.length === 1) {
     const index = approvalIndexes[0]
     commandArgs = [...commandArgs.slice(0, index), ...commandArgs.slice(index + 1)]
+  }
+  // 수정 전 실행(--red <ID,...>)은 --check test|browser에만 붙는다 — ID 모양은 실행기가 다시 검사한다.
+  const redIndex = commandArgs.indexOf('--red')
+  if (redIndex >= 0) {
+    if (commandArgs.lastIndexOf('--red') !== redIndex || !RED_TARGETS.test(commandArgs[redIndex + 1] ?? '')) return false
+    commandArgs = [...commandArgs.slice(0, redIndex), ...commandArgs.slice(redIndex + 2)]
+    if (!exactPair(commandArgs.slice(0, 2), '--check', new Set(['test', 'browser']))) return false
   }
   // 실패 위치 목록(--failure-summary)은 --check 하나에만 붙는다 — 수정할 곳을 실행기 출력에서 받는다.
   if (commandArgs.length === 3 && commandArgs[2] === '--failure-summary') commandArgs = commandArgs.slice(0, 2)

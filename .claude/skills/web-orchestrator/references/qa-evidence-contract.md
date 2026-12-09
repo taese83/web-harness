@@ -66,7 +66,7 @@ node .claude/scripts/run-quality-gates.mjs --all --allow-host-execution
 - 경량 증거는 재현 절차(무엇을 구동해 무엇을 봤는지)를 한 줄로 남긴다. 모델 기억·화면 요약만으로 PASS하지 않는다.
 - **게이트 PASS 뒤 메인은 테스트를 다시 돌리거나 diff를 통독하지 않는다** — 증거는 리뷰 묶음의 `gates/`와 새 컨텍스트 리뷰어다. 의심이 있으면 그 check를
   러너로 다시 돌린다. 범위 대조는 변경 파일 목록(`run-git-inspection.mjs --operation diff-stat`) 한 번으로 `ALLOWED_PATHS`와 맞춘다.
-- **검사 기록을 따로 남기지 않는다**: 경량 라운드는 `_workspace/04_qa/evidence/`를 쓰지도 재발급하지도 않는다 — 러너는 `--review-packet`으로 돌리고,
+- **검사 기록을 따로 남기지 않는다**: 경량 라운드는 `_workspace/04_qa/evidence/`를 쓰지도 재발급하지도 않는다(예외: `bug-fix`의 수정 전 재현 `evidence/red/` — `minimal-change-contract.md` Verification 1) — 러너는 `--review-packet`으로 돌리고,
   리뷰 판정의 정본은 리뷰 묶음이 그 트리에서 돌린 `gates/`다(묶음을 만들 때마다 새로 돈다). receipt는 배포 후보를 full runner(`--all`)로 승격할 때만 만든다.
 - **승격 QA**: change-scope의 `CAPABILITY_ESCALATION`이 `detected`면 경량 라운드에서도 `security-reviewer`(서버 계약이 생겼으면 `api-contract-verifier`도) 재투입이 의무다. 자세한 조건은 `execution-contract.md`의 **Iterate round exit gates**가 canonical이다(light는 아래 light 항목).
 - **커밋 전 리뷰(항상, 코드가 바뀐 커밋)**: fix·change 라운드는 코드 파일을 커밋하기 전에 리뷰 묶음을 만들고 새 문맥 하네스 `code-reviewer`(플러그인이면 `web-harness:code-reviewer` — 짧은 이름은 같은 이름의 프로젝트 에이전트다)를 한 번 돌린다. 다른 리뷰어로 대신하거나 묶음 없이 먼저 돌리면 커밋 훅이 인정하지 않아 리뷰가 겹친다. 묶음 출력이 `review scope: small`이면 스폰 effort를 `medium`으로 준다(문서·`_workspace`만이면 대상 아님 — 하네스 모드의 `git commit` 훅이 리뷰 안 된 코드를 한 번 알린다. light는 아래대로 한 스폰 — 보안 신호면 그 한 스폰이 `security-reviewer`다. 승격 QA에 **더한다**, 대체하지 않는다). 아래 신호는 리뷰를 할지가 아니라 **무엇을 더 볼지**를 정한다 — 보안 신호면 `security-reviewer`를 더하고, 개발자가 로컬에서 `codexReview`를 켰으면 Codex 교차 리뷰를 병렬로 돌린다(명령은 리뷰 묶음 출력에 나온다 — team-flow 5와 같다).
