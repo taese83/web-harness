@@ -7,14 +7,21 @@
 // 대상은 테스트 이름에 인용한 ID(`TT-R1-1`·`TC-007-1`)다. 실패 위치는 quality-output-summary-lib의
 // 파서를 그대로 쓴다 — 그 파서가 모르는 러너 형식이면 추측하지 않고 NOT_MEASURED다.
 // red는 라운드에 묶인다: red 때의 change brief(`_workspace/03_dev/change-scope.md`) digest가 지금과 다르면 다른 라운드다.
+// root cause(`--root-cause 경로:줄`)는 고치는 사람이 수정 전에 선언한다 — 수정 전 코드에 그 줄이 실재하는지 보고,
+// 짝을 지을 때 그 파일이 실제로 바뀌었는지 알린다. 그 줄이 원인인지는 모른다(protected-core §4).
 import {createHash} from 'node:crypto'
 import {existsSync, lstatSync, readFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {join, posix} from 'node:path'
+import {fileLineRefProblem} from './file-line-ref-lib.mjs'
 
 export const MAX_RED_TARGETS = 10
 export const RED_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const RED_TARGET_SHAPE = '[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+'
 export const CHANGE_SCOPE = '_workspace/03_dev/change-scope.md'
+export const MAX_ROOT_CAUSE_REFS = 5
+// 정책 훅과 실행기가 같은 모양을 쓴다 — `경로:줄` 또는 `경로:줄-줄`. 경로 안의 확인은 실행기가 한다.
+export const ROOT_CAUSE_REF_SHAPE = '[^\\s,:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?'
+const ROOT_CAUSE_REF = new RegExp(`^${ROOT_CAUSE_REF_SHAPE}$`)
 const TARGET = new RegExp(`^${RED_TARGET_SHAPE}$`)
 const sha256 = source => createHash('sha256').update(source).digest('hex')
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -31,6 +38,19 @@ export const parseRedTargets = value => {
   const malformed = targets.filter(target => !TARGET.test(target))
   if (malformed.length) return {ok: false, error: `--red test IDs must look like TT-R1-1: ${malformed.join(', ')}`}
   return {ok: true, targets}
+}
+
+/** `--root-cause` 값(쉼표 구분 `경로:줄[-줄]`) → 참조 목록. */
+export const parseRootCause = value => {
+  const parts = [...new Set(String(value ?? '').split(',').map(part => part.trim()).filter(Boolean))]
+  if (parts.length === 0) return {ok: false, error: '--root-cause needs at least one path:line (e.g. src/cart/total.ts:42)'}
+  if (parts.length > MAX_ROOT_CAUSE_REFS) return {ok: false, error: `--root-cause takes at most ${MAX_ROOT_CAUSE_REFS} path:line references`}
+  const malformed = parts.filter(part => !ROOT_CAUSE_REF.test(part))
+  if (malformed.length) return {ok: false, error: `--root-cause references must look like src/a.ts:42 or src/a.ts:40-44: ${malformed.join(', ')}`}
+  return {ok: true, refs: parts.map(part => {
+    const [, path, start, end] = part.match(/^(.+):(\d+)(?:-(\d+))?$/)
+    return {path, start: Number(start), end: end ? Number(end) : null}
+  })}
 }
 
 /** 실행기 테스트 탐색의 정본 — 'browser' | 'unit' | null. */
@@ -83,8 +103,55 @@ export const changeScopeDigest = projectRoot => {
   return existsSync(absolutePath) && lstatSync(absolutePath).isFile() ? sha256(readFileSync(absolutePath)) : null
 }
 
+/** 인용 경로의 정규형 — 역슬래시·`./`·중복 슬래시를 접어 실행기 소스 목록과 같은 모양으로 비교한다. */
+const canonicalRefPath = path => posix.normalize(path.replaceAll('\\', '/')).replace(/^(?:\.\/)+/, '')
+
+/**
+ * 선언된 root cause를 수정 전 코드에서 본다 → null(선언 없음) 또는 {status, refs, fileDigests}.
+ * 「제품 코드」는 짝 판정과 같은 집합이다 — 실행기 소스 목록(비밀·빌드 산출물·node_modules 제외)에서 테스트 쪽·`_workspace`·
+ * 프로필 산출물을 뺀 것(`productionFiles`). 그 밖은 **읽기 전에** NOT_PRODUCTION이다(비밀 파일을 읽거나 digest하지 않는다).
+ * CITED — 모든 참조가 그 집합의 파일·실재 줄이다. INVALID — 하나라도 아니다(참조마다 problem).
+ * fileDigests는 수정 전 그 파일의 내용이다 — 짝 판정이 「선언한 파일을 실제로 고쳤는가」를 대조한다.
+ */
+export const checkRootCause = (projectRoot, refs, {productionFiles = []} = {}) => {
+  if (!refs) return null
+  const production = new Set(productionFiles)
+  const checked = refs.map(ref => {
+    const path = canonicalRefPath(ref.path)
+    let problem
+    if (ref.path.startsWith('/') || ref.path.startsWith('~') || path.split('/')[0] === '..') problem = 'OUTSIDE'
+    else if (!production.has(path)) problem = 'NOT_PRODUCTION'
+    else {
+      try {
+        problem = fileLineRefProblem(projectRoot, {...ref, path})?.code ?? null
+      } catch {
+        problem = 'UNREADABLE'
+      }
+    }
+    return {ref: `${path}:${ref.start}${ref.end === null ? '' : `-${ref.end}`}`, path, ...(problem ? {problem} : {})}
+  })
+  const cited = checked.every(entry => !entry.problem)
+  let fileDigests = {}
+  try {
+    if (cited) fileDigests = currentDigests(projectRoot, [...new Set(checked.map(entry => entry.path))])
+  } catch {
+    return {status: 'INVALID', refs: checked.map(({path, ...entry}) => ({...entry, problem: 'UNREADABLE'})), fileDigests: {}}
+  }
+  return {status: cited ? 'CITED' : 'INVALID', refs: checked.map(({path, ...entry}) => entry), fileDigests}
+}
+
+/**
+ * 짝 판정 때의 root cause 알림 — NOT_DECLARED · INVALID · TOUCHED(선언한 파일 **전부**가 red 뒤 바뀜) · UNTOUCHED(하나라도 그대로).
+ * 전부를 보는 것은 후보를 여럿 선언하고 하나만 고쳐 TOUCHED를 얻는 길을 닫기 위해서다.
+ */
+export const rootCauseTouch = (rootCause, digestsNow) => {
+  if (!rootCause) return 'NOT_DECLARED'
+  if (rootCause.status !== 'CITED' || Object.keys(rootCause.fileDigests ?? {}).length === 0) return 'INVALID'
+  return Object.entries(rootCause.fileDigests).every(([path, digest]) => digestsNow?.[path] !== digest) ? 'TOUCHED' : 'UNTOUCHED'
+}
+
 /** red receipt 본문(실행기 receipt의 `red` 필드). */
-export const buildRedRecord = ({projectRoot, targets, runStatus, locations, testFiles, productionFingerprint}) => {
+export const buildRedRecord = ({projectRoot, targets, runStatus, locations, testFiles, productionFingerprint, rootCause = null}) => {
   const verdict = classifyRed({targets, runStatus, locations})
   const testFileDigests = targetTestDigests(projectRoot, testFiles, targets)
   // 대상이 든 테스트 파일이 없으면 짝을 지을 기준이 없다 — 확인됐어도 확인이 아니다.
@@ -97,6 +164,7 @@ export const buildRedRecord = ({projectRoot, targets, runStatus, locations, test
     testFileDigests,
     productionFingerprint,
     changeScopeDigest: changeScopeDigest(projectRoot),
+    rootCause,
     paired: null,
   }
 }
@@ -108,11 +176,11 @@ export const buildRedRecord = ({projectRoot, targets, runStatus, locations, test
  * 한 번 PAIRED면 그 증명은 사실로 남는다(`red.paired`) — 같은 라운드의 리뷰 수정이 테스트 파일에 케이스를 더해도
  * 다시 UNPAIRED로 뒤집지 않는다. 그 뒤에도 PASS와 같은 라운드는 계속 본다.
  */
-export const pairRed = ({receipt, greenStatus, digestsNow, productionFingerprintNow, changeScopeNow, now = Date.now()}) => {
+export const pairRed = ({receipt, greenStatus, digestsNow, productionFingerprintNow, changeScopeNow, rootCauseDigestsNow = {}, now = Date.now()}) => {
   const red = receipt?.red
   const summary = {targets: red?.targets ?? [], redCompletedAt: receipt?.completedAt ?? null, pairedAt: red?.paired?.at ?? null}
   // 다른 라운드의 red는 이번 판정의 증거도 반증도 아니다 — 짝을 짓지 않고 그렇게만 알린다.
-  if ((red?.changeScopeDigest ?? null) !== changeScopeNow) return {status: 'OTHER_ROUND', reasons: [], ...summary}
+  if ((red?.changeScopeDigest ?? null) !== changeScopeNow) return {status: 'OTHER_ROUND', reasons: [], ...summary, rootCause: null}
   const reasons = []
   const wellFormed = receipt?.runner === 'web-harness-quality-gate' && red && Object.keys(red.testFileDigests ?? {}).length > 0
   if (!wellFormed || red.status !== 'RED_CONFIRMED') reasons.push(`RED_NOT_CONFIRMED:${wellFormed ? red.status : 'malformed'}`)
@@ -124,5 +192,6 @@ export const pairRed = ({receipt, greenStatus, digestsNow, productionFingerprint
     if (Object.keys(before).some(path => digestsNow[path] !== before[path])) reasons.push('TEST_FILE_CHANGED')
     if (!red?.productionFingerprint || red.productionFingerprint === productionFingerprintNow) reasons.push('NON_TEST_UNCHANGED')
   }
-  return {status: reasons.length ? 'UNPAIRED' : 'PAIRED', reasons, ...summary}
+  // root cause는 짝의 이유가 아니다 — 따로 알린다(짝이 성립해도 선언한 파일을 고치지 않았으면 증상 우회일 수 있다).
+  return {status: reasons.length ? 'UNPAIRED' : 'PAIRED', reasons, ...summary, rootCause: rootCauseTouch(red?.rootCause ?? null, rootCauseDigestsNow)}
 }

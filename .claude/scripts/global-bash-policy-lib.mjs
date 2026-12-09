@@ -2,7 +2,7 @@ import {realpathSync, statSync} from 'node:fs'
 import {extname, relative, resolve, sep} from 'node:path'
 import {scanDirectoryForSensitiveEntries} from './sensitive-access-policy-lib.mjs'
 import {attachedWorktreeRoots} from './worktree-roots-lib.mjs'
-import {MAX_RED_TARGETS, RED_TARGET_SHAPE} from './red-receipt-lib.mjs'
+import {MAX_RED_TARGETS, MAX_ROOT_CAUSE_REFS, RED_TARGET_SHAPE, ROOT_CAUSE_REF_SHAPE} from './red-receipt-lib.mjs'
 
 const MAX_COMMAND_LENGTH = 8192
 const MAX_TOKENS = 128
@@ -496,6 +496,10 @@ const withoutDirectoryOption = (args, option, context) => {
 }
 
 const RED_TARGETS = new RegExp(`^${RED_TARGET_SHAPE}(?:,${RED_TARGET_SHAPE}){0,${MAX_RED_TARGETS - 1}}$`)
+const ROOT_CAUSE_REFS = new RegExp(`^${ROOT_CAUSE_REF_SHAPE}(?:,${ROOT_CAUSE_REF_SHAPE}){0,${MAX_ROOT_CAUSE_REFS - 1}}$`)
+// 프로젝트 안·비밀 아닌 경로만 — 실행기도 제품 소스 목록 밖은 읽지 않지만 정책이 먼저 거른다.
+const rootCauseInProject = value => value.split(',').map(ref => ref.replace(/:[0-9-]+$/, '')).every(path =>
+  !/^[/~\\]/.test(path) && !path.split(/[\\/]/).includes('..') && !hasSecretSegment(path))
 const qualityRunnerContract = (args, context) => {
   // 사용법은 부작용 없이 답한다 — 서브에이전트가 소스를 읽어 옵션을 알아내지 않게.
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return true
@@ -507,6 +511,14 @@ const qualityRunnerContract = (args, context) => {
     commandArgs = [...commandArgs.slice(0, index), ...commandArgs.slice(index + 1)]
   }
   // 수정 전 실행(--red <ID,...>)은 --check test|browser에만 붙는다 — ID 모양은 실행기가 다시 검사한다.
+  // 수정할 원인 선언(--root-cause <경로:줄,...>)은 --red에만 붙는다 — 실재 여부는 실행기가 프로젝트 안에서 본다.
+  const rootCauseIndex = commandArgs.indexOf('--root-cause')
+  if (rootCauseIndex >= 0) {
+    const value = commandArgs[rootCauseIndex + 1] ?? ''
+    if (commandArgs.lastIndexOf('--root-cause') !== rootCauseIndex || !ROOT_CAUSE_REFS.test(value) || !rootCauseInProject(value) ||
+      !commandArgs.includes('--red')) return false
+    commandArgs = [...commandArgs.slice(0, rootCauseIndex), ...commandArgs.slice(rootCauseIndex + 2)]
+  }
   const redIndex = commandArgs.indexOf('--red')
   if (redIndex >= 0) {
     if (commandArgs.lastIndexOf('--red') !== redIndex || !RED_TARGETS.test(commandArgs[redIndex + 1] ?? '')) return false

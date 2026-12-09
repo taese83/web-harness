@@ -49,7 +49,7 @@ import {
   validateWorkflowSecurityProjects,
 } from './workflow-security-lib.mjs'
 import {parseCoverageSummary, parseFailureLocations, parseTestSummary} from './quality-output-summary-lib.mjs'
-import {buildRedRecord, changeScopeDigest, currentDigests, isTestSidePath, pairRed, parseRedTargets, testPathKind} from './red-receipt-lib.mjs'
+import {buildRedRecord, changeScopeDigest, checkRootCause, currentDigests, isTestSidePath, pairRed, parseRedTargets, parseRootCause, testPathKind} from './red-receipt-lib.mjs'
 import {atomicWriteProjectFile, readOptionalProjectRegularFile} from './safe-project-file-lib.mjs'
 const BASE_CHECKS = new Map([
   ['build', {scripts: ['build'], timeoutMs: 600_000}],
@@ -83,6 +83,9 @@ if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
                      Exit 0 only when every ID failed and nothing else did (RED_CONFIRMED). A later run of the
                      same check without --red carries redPair: PAIRED · UNPAIRED (reasons) · OTHER_ROUND (the change
                      brief changed since red) · null (no red). A notice, not a gate; --all never carries it.
+  --root-cause <refs> With --red: the code you will fix, as path:line or path:line-line (comma-separated, quote
+                     paths with brackets). Checked against the code before the fix; redPair later reports
+                     rootCause: TOUCHED · UNTOUCHED (that file did not change) · INVALID · NOT_DECLARED.
 
 Approval flags — only after the USER explicitly approved this action in this conversation.
 Approving the spec or "the recommended defaults" is not approval to run project code.
@@ -106,10 +109,11 @@ let failureSummaryRequested = false
 let workflowAcceptanceRequested = false
 let reviewPacketRequested = false
 let redTargets = null
+let rootCauseRefs = null
 const seenOptions = new Set()
 for (let index = 0; index < args.length; index += 1) {
   const option = args[index]
-  if (!['--project', '--check', '--all', '--allow-host-execution', '--failure-summary', '--accept-workflow-findings', '--review-packet', '--red'].includes(option) || seenOptions.has(option)) {
+  if (!['--project', '--check', '--all', '--allow-host-execution', '--failure-summary', '--accept-workflow-findings', '--review-packet', '--red', '--root-cause'].includes(option) || seenOptions.has(option)) {
     process.stderr.write(`Unknown or duplicate quality runner option: ${option}\n`)
     process.exit(2)
   }
@@ -133,6 +137,13 @@ for (let index = 0; index < args.length; index += 1) {
         process.exit(2)
       }
       redTargets = parsed.targets
+    } else if (option === '--root-cause') {
+      const parsed = parseRootCause(value)
+      if (!parsed.ok) {
+        process.stderr.write(`${parsed.error}\n`)
+        process.exit(2)
+      }
+      rootCauseRefs = parsed.refs
     } else selectedCheck = value
     index += 1
   }
@@ -140,6 +151,10 @@ for (let index = 0; index < args.length; index += 1) {
 // 수정 전 실행은 단일 테스트 check다 — 배포 증거(--all)·리뷰 묶음 판정과 섞이지 않게 evidence/red/에만 남는다.
 if (redTargets && (allRequested || selectedCheck === null || reviewPacketRequested)) {
   process.stderr.write('--red works with --check test|browser only, without --review-packet.\n')
+  process.exit(2)
+}
+if (rootCauseRefs && !redTargets) {
+  process.stderr.write('--root-cause goes with --red (declare it before the fix).\n')
   process.exit(2)
 }
 if (allRequested && selectedCheck) {
@@ -654,13 +669,22 @@ const discoveredTests = kind => {
 // 수정 전(--red) 실행이면 그 판정을, 아니면 남아 있는 red receipt와의 짝을 싣는다 — 둘 다 receipt status를 바꾸지 않는다(알림).
 // 배포 증거(--all)에는 싣지 않는다. 알림 경로의 오류가 게이트 실행을 멈추지 않게 짝 판정 전체를 감싼다.
 const RED_RECEIPT_DIRECTORY = '_workspace/04_qa/evidence/red'
+const rootCauseLine = rootCause => !rootCause ? 'NOT_DECLARED'
+  : `${rootCause.status} ${rootCause.refs.map(entry => entry.problem ? `${entry.ref}(${entry.problem})` : entry.ref).join(', ')}`
 const redEvidenceFor = ({receiptId, status, stdout, stderr, sourceExclusions}) => {
-  const testFiles = listSourceFiles(projectRoot).filter(isTestSidePath)
+  const sourceFiles = listSourceFiles(projectRoot)
+  const testFiles = sourceFiles.filter(isTestSidePath)
+  // 짝 판정의 「테스트 밖 파일」과 root cause의 「제품 코드」는 같은 집합이다.
+  const productionFiles = sourceFiles.filter(relativePath => !isTestSidePath(relativePath) && relativePath.split('/')[0] !== '_workspace' &&
+    !sourceExclusions.some(excluded => relativePath === excluded || relativePath.startsWith(`${excluded}/`)))
   const productionFingerprint = () =>
     computeSourceFingerprint(projectRoot, {excludePaths: [...sourceExclusions, ...testFiles, '_workspace']})
   if (redTargets) {
     const locations = status === 'FAIL' ? parseFailureLocations(`${stdout}\n${stderr}`, {projectRoot}) : []
-    return {red: buildRedRecord({projectRoot, targets: redTargets, runStatus: status, locations, testFiles, productionFingerprint: productionFingerprint()})}
+    return {red: buildRedRecord({
+      projectRoot, targets: redTargets, runStatus: status, locations, testFiles, productionFingerprint: productionFingerprint(),
+      rootCause: checkRootCause(projectRoot, rootCauseRefs, {productionFiles}),
+    })}
   }
   if (runAll) return {}
   const relativePath = `${RED_RECEIPT_DIRECTORY}/${receiptId}.json`
@@ -675,6 +699,7 @@ const redEvidenceFor = ({receiptId, status, stdout, stderr, sourceExclusions}) =
       digestsNow: currentDigests(projectRoot, Object.keys(receipt?.red?.testFileDigests ?? {})),
       productionFingerprintNow: fingerprintNow,
       changeScopeNow: changeScopeDigest(projectRoot),
+      rootCauseDigestsNow: currentDigests(projectRoot, Object.keys(receipt?.red?.rootCause?.fileDigests ?? {})),
     })
     // 처음 성립한 짝을 red receipt에 남긴다 — 같은 라운드의 리뷰 수정이 그 증명을 지우지 않게.
     if (redPair.status === 'PAIRED' && !receipt.red.paired) {
@@ -684,7 +709,7 @@ const redEvidenceFor = ({receiptId, status, stdout, stderr, sourceExclusions}) =
     }
     return {redPair}
   } catch {
-    return {redPair: {status: 'UNPAIRED', reasons: ['RED_UNREADABLE'], targets: [], redCompletedAt: null, pairedAt: null}}
+    return {redPair: {status: 'UNPAIRED', reasons: ['RED_UNREADABLE'], targets: [], redCompletedAt: null, pairedAt: null, rootCause: null}}
   }
 }
 const executeCheck = (id, definition) => {
@@ -971,11 +996,11 @@ for (const receipt of receipts) {
   if (receipt.blockedReason) process.stderr.write(`${receipt.id}: ${receipt.blockedReason}\n`)
   if (receipt.red) {
     const {status, missing, otherFailures} = receipt.red
-    process.stdout.write(`red: ${status} (${receipt.red.targets.join(', ')}${missing.length ? ` · did not fail: ${missing.join(', ')}` : ''}${otherFailures ? ` · other failures: ${otherFailures}` : ''}${receipt.red.reason ? ` · ${receipt.red.reason}` : ''})\n`)
+    process.stdout.write(`red: ${status} (${receipt.red.targets.join(', ')}${missing.length ? ` · did not fail: ${missing.join(', ')}` : ''}${otherFailures ? ` · other failures: ${otherFailures}` : ''}${receipt.red.reason ? ` · ${receipt.red.reason}` : ''} · root cause: ${rootCauseLine(receipt.red.rootCause)})\n`)
   }
   if (receipt.redPair) {
     const {status, reasons, targets} = receipt.redPair
-    process.stdout.write(`red-pair: ${status} [${targets.join(', ')}]${reasons.length ? ` (${reasons.join(', ')})` : ''}\n`)
+    process.stdout.write(`red-pair: ${status} [${targets.join(', ')}]${reasons.length ? ` (${reasons.join(', ')})` : ''}${receipt.redPair.rootCause ? ` · root cause: ${receipt.redPair.rootCause}` : ''}\n`)
   }
 }
 

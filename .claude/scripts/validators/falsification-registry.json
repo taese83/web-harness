@@ -6441,6 +6441,150 @@
       "replace": "  if (false) {",
       "test": ".claude/scripts/test-verifier-bash.mjs",
       "why": "검증 에이전트가 수정 뒤에 --red를 돌려 확인된 red를 덮는다"
+    },
+    {
+      "id": "rc-line-range",
+      "file": ".claude/scripts/file-line-ref-lib.mjs",
+      "find": "  for (const line of [ref.start, ref.end]) if (line !== null && (line < 1 || line > total)) return {code: 'LINE_OUT_OF_RANGE', line}",
+      "replace": "  if (false) return null",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "수정 전 코드에 없는 줄을 원인으로 선언해도 CITED가 된다"
+    },
+    {
+      "id": "rc-dotdot-outside",
+      "file": ".claude/scripts/file-line-ref-lib.mjs",
+      "find": "ref.path.split(/[\\\\/]/).includes('..')) return {code: 'OUTSIDE'}",
+      "replace": "false) return {code: 'OUTSIDE'}",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "`..` 경로를 파일 시스템에 물어 루트 밖 파일의 존재 여부를 드러낸다(OUTSIDE 대신 NOT_A_FILE)"
+    },
+    {
+      "id": "rc-symlink-outside",
+      "file": ".claude/scripts/file-line-ref-lib.mjs",
+      "find": "  if (inside.split(/[\\\\/]/)[0] === '..' || isAbsolute(inside)) return {code: 'OUTSIDE'}",
+      "replace": "  if (false) return {code: 'OUTSIDE'}",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "루트 밖을 가리키는 디렉터리 링크로 프로젝트 밖 파일을 읽고 원인으로 인정한다"
+    },
+    {
+      "id": "rc-not-production",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "    else if (!production.has(path)) problem = 'NOT_PRODUCTION'",
+      "replace": "    else if (false) problem = 'NOT_PRODUCTION'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "실행기 제품 소스 목록 밖(비밀·테스트·작업 문서·철자를 바꾼 경로)을 원인으로 선언해도 읽고 digest해 CITED가 된다"
+    },
+    {
+      "id": "rc-cited-all-refs",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  const cited = checked.every(entry => !entry.problem)",
+      "replace": "  const cited = checked.some(entry => !entry.problem)",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "참조 중 하나만 실재해도 선언 전체가 CITED가 된다"
+    },
+    {
+      "id": "rc-untouched",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": ".every(([path, digest]) => digestsNow?.[path] !== digest) ? 'TOUCHED' : 'UNTOUCHED'",
+      "replace": ".every(([path, digest]) => digestsNow?.[path] !== digest) ? 'TOUCHED' : 'TOUCHED'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "선언한 원인 파일을 고치지 않고 다른 곳을 고친 수정(증상 우회 신호)이 TOUCHED로 보고된다"
+    },
+    {
+      "id": "rc-invalid-not-touched",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "  if (rootCause.status !== 'CITED' || Object.keys(rootCause.fileDigests ?? {}).length === 0) return 'INVALID'",
+      "replace": "  if (false) return 'INVALID'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "실재하지 않는 원인 선언이 짝 판정에서 TOUCHED로 세탁된다"
+    },
+    {
+      "id": "rc-other-round-null",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "return {status: 'OTHER_ROUND', reasons: [], ...summary, rootCause: null}",
+      "replace": "return {status: 'OTHER_ROUND', reasons: [], ...summary, rootCause: 'NOT_DECLARED'}",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "다른 라운드의 red에 대해 root cause 알림을 지어낸다"
+    },
+    {
+      "id": "rc-runner-records",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "      rootCause: checkRootCause(projectRoot, rootCauseRefs, {productionFiles}),",
+      "replace": "      rootCause: null,",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "--root-cause를 받아도 red receipt에 남기지 않는다"
+    },
+    {
+      "id": "rc-runner-pair-digests",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "      rootCauseDigestsNow: currentDigests(projectRoot, Object.keys(receipt?.red?.rootCause?.fileDigests ?? {})),",
+      "replace": "      rootCauseDigestsNow: {},",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "짝 판정이 원인 파일의 지금 내용을 보지 않아 항상 TOUCHED가 된다"
+    },
+    {
+      "id": "rc-runner-needs-red",
+      "file": ".claude/scripts/run-quality-gates.mjs",
+      "find": "if (rootCauseRefs && !redTargets) {",
+      "replace": "if (false) {",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "--red 없이 --root-cause를 받아 아무것도 기록하지 않은 채 통과시킨다"
+    },
+    {
+      "id": "rc-bash-policy-with-red",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "      !commandArgs.includes('--red')) return false",
+      "replace": "      false) return false",
+      "test": ".claude/scripts/test-verifier-bash.mjs",
+      "why": "셸 정책이 --red 없는 --root-cause를 허용한다"
+    },
+    {
+      "id": "rc-bash-policy-in-project",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "|| !rootCauseInProject(value) ||",
+      "replace": "|| false ||",
+      "test": ".claude/scripts/test-verifier-bash.mjs",
+      "why": "셸 정책이 절대 경로·`..` 원인 선언을 실행기까지 보낸다"
+    },
+    {
+      "id": "rc-root-cause-outside",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "    if (ref.path.startsWith('/') || ref.path.startsWith('~') || path.split('/')[0] === '..') problem = 'OUTSIDE'",
+      "replace": "    if (false) problem = 'OUTSIDE'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "루트 밖을 가리키는 원인 선언이 OUTSIDE로 보고되지 않는다"
+    },
+    {
+      "id": "rc-touch-all-files",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": ".every(([path, digest]) => digestsNow?.[path] !== digest) ? 'TOUCHED' : 'UNTOUCHED'",
+      "replace": ".some(([path, digest]) => digestsNow?.[path] !== digest) ? 'TOUCHED' : 'UNTOUCHED'",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "후보 파일을 여럿 선언하고 하나만 고쳐도 TOUCHED가 된다"
+    },
+    {
+      "id": "rc-canonical-path",
+      "file": ".claude/scripts/red-receipt-lib.mjs",
+      "find": "const canonicalRefPath = path => posix.normalize(path.replaceAll('\\\\', '/')).replace(/^(?:\\.\\/)+/, '')",
+      "replace": "const canonicalRefPath = path => path",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "`./`·중복 슬래시로 철자를 바꾼 원인 선언이 제품 목록과 다르게 판정된다"
+    },
+    {
+      "id": "rc-size-cap",
+      "file": ".claude/scripts/file-line-ref-lib.mjs",
+      "find": "  if (ref.start !== null && lstatSync(path).size > MAX_CITED_FILE_BYTES) return {code: 'TOO_LARGE'}",
+      "replace": "  if (false) return {code: 'TOO_LARGE'}",
+      "test": ".claude/scripts/test-red-receipt.mjs",
+      "why": "인용한 파일이 아무리 커도 줄 수를 세려고 통째로 읽는다"
+    },
+    {
+      "id": "rc-bash-policy-secret",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "&& !hasSecretSegment(path))",
+      "replace": "&& true)",
+      "test": ".claude/scripts/test-verifier-bash.mjs",
+      "why": "셸 정책이 비밀 파일(.env·키)을 원인으로 인용하는 명령을 실행기까지 보낸다"
     }
   ]
 }

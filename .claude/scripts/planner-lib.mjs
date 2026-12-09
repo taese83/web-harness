@@ -6,7 +6,8 @@
 // 실제로 뒷받침하는지는 모른다(protected-core §4).
 import {lstatSync, readFileSync, readdirSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
-import {basename, isAbsolute, join, relative, sep} from 'node:path'
+import {basename, join, relative, sep} from 'node:path'
+import {fileLineRefProblem, fileLineRefs, isRegularFile as isFile} from './file-line-ref-lib.mjs'
 
 export const PLANNER_MARKER = 'source.json'
 export const PLANNER_KIND = 'web-harness-plan'
@@ -49,7 +50,6 @@ const SOURCE_EXT = /\.(?:tsx|ts|jsx|js)$/
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'out', 'coverage', '.turbo'])
 const toPosix = path => path.split(sep).join('/')
 const isDir = path => { try { return lstatSync(path).isDirectory() } catch { return false } }
-const isFile = path => { try { return lstatSync(path).isFile() } catch { return false } }
 const readJson = path => { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null } }
 const dependencyNames = pkg => new Set(Object.keys({...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.peerDependencies}))
 const firstFile = (dir, base) => ['tsx', 'ts', 'jsx', 'js'].map(ext => join(dir, `${base}.${ext}`)).find(isFile) ?? null
@@ -296,8 +296,6 @@ const sectionsOf = body => {
   return sections
 }
 
-const lineCount = path => readFileSync(path, 'utf8').split('\n').length
-
 /** 화면 문서의 기계 칸만 바꾼다(본문은 그대로). */
 export const restampScreenDoc = (text, {files, base}) => {
   const parsed = parseFrontmatter(text)
@@ -331,9 +329,6 @@ export const changedSince = (productRoot, base, files) => {
   return result.stdout.split('\n').filter(Boolean)
 }
 
-/** `근거: a/b.tsx:12, c.ts:3-9` 또는 표의 근거 칸에서 파일 참조를 뽑는다. */
-const evidenceRefs = text => [...String(text).matchAll(/((?:~|\.{1,2})?[\w@.()[\]\-/]*[\w)\]]\.[A-Za-z]{1,5})(?::(\d+)(?:-(\d+))?)?/g)]
-  .map(match => ({path: match[1], start: match[2] ? Number(match[2]) : null, end: match[3] ? Number(match[3]) : null}))
 
 const UNSURE = /확인 필요/
 
@@ -344,15 +339,16 @@ const UNSURE = /확인 필요/
 const judgeEvidence = (productRoot, text) => {
   if (UNSURE.test(text)) return null
   // 슬래시가 없는 이름(`middleware.ts`)은 제품 루트에 실재할 때만 근거로 센다 — 문장 속 「e.g.」 같은 것을 근거로 읽지 않게.
-  const refs = evidenceRefs(text).filter(ref => ref.path.includes('/') || isFile(join(productRoot, ref.path)))
+  const refs = fileLineRefs(text).filter(ref => ref.path.includes('/') || isFile(join(productRoot, ref.path)))
   if (refs.length === 0) return 'NO_EVIDENCE'
   for (const ref of refs) {
-    if (isAbsolute(ref.path) || ref.path.startsWith('~') || ref.path.split('/').includes('..')) return `BAD_EVIDENCE:${ref.path}(제품 밖)`
-    const path = join(productRoot, ref.path)
-    if (!isFile(path)) return `BAD_EVIDENCE:${ref.path}`
-    const total = ref.start === null ? 0 : lineCount(path)
-    for (const line of [ref.start, ref.end]) if (line !== null && (line < 1 || line > total)) return `BAD_EVIDENCE:${ref.path}:${line}`
-    if (ref.end !== null && ref.end < ref.start) return `BAD_EVIDENCE:${ref.path}:${ref.start}-${ref.end}`
+    const problem = fileLineRefProblem(productRoot, ref)
+    if (!problem) continue
+    if (problem.code === 'OUTSIDE') return `BAD_EVIDENCE:${ref.path}(제품 밖)`
+    if (problem.code === 'NOT_A_FILE') return `BAD_EVIDENCE:${ref.path}`
+    if (problem.code === 'LINE_OUT_OF_RANGE') return `BAD_EVIDENCE:${ref.path}:${problem.line}`
+    if (problem.code === 'BAD_RANGE') return `BAD_EVIDENCE:${ref.path}:${ref.start}-${ref.end}`
+    return `BAD_EVIDENCE:${ref.path}`
   }
   return null
 }

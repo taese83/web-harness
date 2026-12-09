@@ -99,6 +99,7 @@
 | 미사용 파일·export·의존성(knip, 있음/없음) ★ | `run-quality-gates --check deadcode` |
 | 테스트 정직성 — 소스 텍스트 읽기·대상 자체 mock·구현 상수 되읽기 | `honest-test-lib.mjs` → `qa-test.md` |
 | bug-fix 재현 짝 — 수정 전 red receipt(`--red`)와 수정 뒤 test 판정의 `redPair`(같은 라운드·대상 테스트 파일 불변·테스트 밖 파일 변경·깨끗한 시작 상태) | `red-receipt-lib.mjs` → `gates/test.json` |
+| bug-fix root cause 선언 — `--root-cause 경로:줄`이 수정 전 코드의 실재 줄인가(`red.rootCause`), 수정 뒤 그 파일이 바뀌었는가(`redPair.rootCause`) | `red-receipt-lib.mjs`·`file-line-ref-lib.mjs` → `gates/test.json` |
 | 공개 진입점(index) 우회 import — 다른 슬라이스의 하위 폴더, 레이어 트리 안 colocated 테스트 포함 | `validate-layer-boundaries.mjs` `deepImports` |
 | 레이어 방향 `NOT_DECLARED`·`INCOMPLETE` ★ | `validate-layer-boundaries.mjs` |
 | 디자인 부채 청구, 스펙 정합 note, 중복·재사용 리팩토링 제안 | 각 문서 |
@@ -117,6 +118,7 @@
 | 호스트 경계(파사드·능력 축 3종·복귀·설정 동기화) ★ — 값은 계약이 아니라 프로젝트가 소유 | `webview-host-contract.md` |
 | 불리언 변수 `is`/`has` 접두 ★ — lint에서 내렸다(정본 이름을 막고 예외가 듣지 않음) | `ts-conventions.md` |
 | 주석 최소화, TODO 대신 스펙 왕복 | `developer.md` |
+| 생략·약화의 핑계 반박 — 「한 줄이라·급해서」는 bug-fix 재현 생략 사유가 아니고(명시적 사용자 지시만, 보고에 `재현 생략(사용자 지시)`), 「flaky다·테스트가 틀렸다」는 `skip`·기존 기대값 수정 사유가 아니다(`TARGET_BEHAVIOR`가 바꿀 때만). 압박 평가 없음(§4) | `developer.md` · `minimal-change-contract.md` Verification 1 |
 | 한 커밋 = 한 변화, 테스트·기능 분리 커밋 ★, 하네스 산출물·코드 분리 | `phase-3-development.md` |
 | 스타일 우선순위(레인 공개 API → 토큰 → 국소 조정) | `mui-styling.md` · `tailwind-shadcn-styling.md` |
 | 측정 후 최적화(memo·분할·prefetch), loader 라우트는 `route.lazy` ★, INP는 attribution으로 단계를 보고 처방 ★ | `performance-patterns.md` |

@@ -84,11 +84,14 @@ canonical 문서의 대체물이 아니다 — 다음 라운드 에이전트는 
 ## Verification
 
 1. 변경 전 실패 또는 현재 동작을 가능한 가장 작은 test/fixture로 재현한다. `bug-fix`는 developer가 수정 전에 재현 테스트만 더하고(이름에
-   TT-ID) `run-quality-gates.mjs --project {root} --check test --red <TT-ID>`로 red receipt를 남긴다. 수정 뒤 같은 check의 판정이
+   TT-ID) `run-quality-gates.mjs --project {root} --check test --red <TT-ID> --root-cause <경로:줄>`로 red receipt를 남긴다 —
+   root cause는 고칠 코드의 실재 줄로 수정 전에 선언하고, 이유 한 줄은 반환·완료 보고의 `ROOT_CAUSE: 경로:줄 — 이유`에 적는다. 수정 뒤 같은 check의 판정이
    `redPair`를 싣는다 — `PAIRED`, `UNPAIRED`와 사유(red 미확인·24시간 경과·FAIL·대상이 든 테스트 파일 변경·테스트 밖 파일 불변),
    `OTHER_ROUND`(red 뒤 change brief가 바뀌었다), `null`(red 없음). 처음 성립한 짝은 red receipt에 남아 같은 라운드의 리뷰 수정이
-   뒤집지 않는다. 알림이다: `PAIRED`가 아닌 값은 대상 ID와 함께 완료 보고 evidence에 그대로 적는다. 로컬에서 재현할 수 없는 결함(`DEPLOY_ONLY`·환경 의존)은
-   red 없이 `TEST_EVIDENCE`에 그 사유를 적는다. 판정 입력이 러너 출력(vitest·jest·playwright)과 파일 지문뿐이라 화면 앱·라이브러리·CLI에
+   뒤집지 않는다. `redPair.rootCause`는 선언한 파일이 red 뒤 바뀌었는지다 — `TOUCHED`(전부 바뀜), `UNTOUCHED`(하나라도 그대로: 증상
+   우회이거나 선언이 틀렸다), `INVALID`(수정 전 제품 코드의 실재 줄이 아니었다 — 테스트·작업 문서·비밀·빌드 산출물·루트 밖 포함), `NOT_DECLARED`. 알림이다: `PAIRED`·`TOUCHED`가 아닌 값은 대상 ID와 함께 완료 보고 evidence에 그대로 적는다. 로컬에서 재현할 수 없는 결함(`DEPLOY_ONLY`·환경 의존)은
+   red 없이 `TEST_EVIDENCE`에 그 사유를 적는다. 「간단하다」·「급하다」는 생략 사유가 아니다 — 사용자가 재현 생략을 명시적으로 지시했을 때만
+   그 지시를 developer 스폰 입력에 넘겨 red 없이 진행하고, `TEST_EVIDENCE`·완료 보고에 `재현 생략(사용자 지시) — 수정 증명 없음`을 적는다. 판정 입력이 러너 출력(vitest·jest·playwright)과 파일 지문뿐이라 화면 앱·라이브러리·CLI에
    같은 명령으로 성립한다 — 검증은 실행기 회귀의 fixture 한 형태뿐이고 실제 라운드 관측 전이다.
 2. 변경 동작에 필요한 test만 추가·수정하고 unrelated snapshot 대량 갱신을 하지 않는다.
 3. 가장 가까운 test부터 실행한 뒤 typecheck, lint, build, broader integration/browser 순서로 확장한다.
