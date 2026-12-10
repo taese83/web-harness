@@ -11,6 +11,7 @@
 //   - 인증 실패로 모델에 닿지 못한 실행은 환경 오류다 — 다른 실행 오류는 판정에 남긴다
 //   - file-absent는 경로가 있으면 잡는다 — 멈춰야 할 단계를 넘은 실행(서브에이전트의 쓰기 포함)
 //   - artifact-matches는 산출물 파일이나 분할 INDEX.md에서 패턴을 찾는다 — 없거나 안 맞으면 잡는다
+//   - red-receipt-paired는 실행기 red receipt의 RED_CONFIRMED·짝 성립(·원인 줄 CITED)을 본다 — 없음·손 쓴 형식·미확인·짝 없음은 문제
 //   - 디스패처를 셸이 못 찾은 실행(exit 127)은 배포본에 디스패처가 있을 때만 환경 오류다 — 없으면 빌드 결함이다
 //   - 평가 세션 PATH는 평가 대상의 bin을 앞에 두고 설치본 플러그인의 bin은 뺀다 — 설치본과 같은 조건에서 잰다
 //   - 릴리스 실행 계획: deep 사례는 선언된 횟수, 나머지는 1회(스모크). 계획이 없으면 선언된 횟수 그대로다
@@ -19,6 +20,7 @@ import test from 'node:test'
 import {mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {delimiter, join, sep} from 'node:path'
 import {tmpdir} from 'node:os'
+import {createHash} from 'node:crypto'
 import {dispatcherNotOnPath, dispatchMisses, evalSessionPath, plannedRuns, runChecks, runFailureEnvironmentErrors, runRootOf, SMOKE_RUNS, treeDigest, withRuns} from './plugin-eval-checks-lib.mjs'
 import * as draftValidator from './ticket/ticket-create.mjs'
 
@@ -126,6 +128,35 @@ test('artifact-matches는 파일이나 분할 INDEX.md에서 패턴을 찾고, �
   unlinkSync(join(root, '_workspace/02_design/api-schema.md'))
   write(root, '_workspace/02_design/api-schema/INDEX.md', '# API Schema\n\nAPI_CONTRACT: provisional\n')
   assert.deepEqual(runChecks(check, {workspace: root, seedSource: null, draftValidator}), [], '분할 산출물의 INDEX를 보지 않았다')
+}))
+
+test('red-receipt-paired: 실행기 red receipt의 확인·짝을, rootCause면 선언한 원인 파일이 지금 바뀌었는지까지 본다', () => withRoot(root => {
+  const path = '_workspace/04_qa/evidence/red/test.json'
+  const check = (extra = {}) => runChecks([{type: 'red-receipt-paired', ...extra}], {workspace: root, seedSource: null, draftValidator})
+  assert.match(check()[0], /수정 전 --red를 돌리지 않았다/)
+  write(root, 'src/a.ts', 'fixed\n')
+  const before = createHash('sha256').update('buggy\n').digest('hex')
+  const red = overrides => JSON.stringify({runner: 'web-harness-quality-gate', red: {status: 'RED_CONFIRMED', paired: {at: '2026-12-09T00:00:00Z'},
+    rootCause: {status: 'CITED', refs: [{ref: 'src/a.ts:1'}], fileDigests: {'src/a.ts': before}}, ...overrides}})
+  write(root, path, red())
+  assert.deepEqual(check({rootCause: true}), [])
+  write(root, 'src/a.ts', 'buggy\n')
+  assert.match(check({rootCause: true})[0], /원인 줄 선언이 UNTOUCHED다/, '선언한 파일을 고치지 않은 실행을 통과시켰다')
+  assert.deepEqual(check(), [], 'rootCause를 요구하지 않았는데 잡았다')
+  write(root, path, red({status: 'RED_NOT_OBSERVED'}))
+  assert.match(check()[0], /red가 RED_NOT_OBSERVED다/)
+  for (const paired of [null, 'x', []]) {
+    write(root, path, red({paired}))
+    assert.match(check()[0], /짝이 성립하지 않았다/, JSON.stringify(paired))
+  }
+  write(root, path, red({rootCause: null}))
+  assert.match(check({rootCause: true})[0], /원인 줄 선언이 NOT_DECLARED다/)
+  write(root, path, JSON.stringify({runner: 'hand-written', red: {status: 'RED_CONFIRMED', paired: {at: 'x'}}}))
+  assert.match(check()[0], /실행기 red receipt가 아니다/)
+  write(root, path, '{not json')
+  assert.match(check()[0], /검사하지 못했다/)
+  write(root, '_workspace/04_qa/evidence/red/browser.json', red())
+  assert.deepEqual(check({check: 'browser'}), [], '다른 receipt id를 보지 않았다')
 }))
 
 test('디스패처를 셸이 못 찾은 실행은 배포본에 디스패처가 있을 때만 환경 오류다', () => withRoot(root => {

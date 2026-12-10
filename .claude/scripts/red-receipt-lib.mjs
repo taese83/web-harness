@@ -18,6 +18,9 @@ export const MAX_RED_TARGETS = 10
 export const RED_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const RED_TARGET_SHAPE = '[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+'
 export const CHANGE_SCOPE = '_workspace/03_dev/change-scope.md'
+// 실행기·짝 판정·평가 사후 검사가 같은 자리와 같은 표지를 쓴다.
+export const RED_RECEIPT_DIRECTORY = '_workspace/04_qa/evidence/red'
+export const QUALITY_RUNNER_ID = 'web-harness-quality-gate'
 export const MAX_ROOT_CAUSE_REFS = 5
 // 정책 훅과 실행기가 같은 모양을 쓴다 — `경로:줄` 또는 `경로:줄-줄`. 경로 안의 확인은 실행기가 한다.
 export const ROOT_CAUSE_REF_SHAPE = '[^\\s,:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?'
@@ -182,7 +185,7 @@ export const pairRed = ({receipt, greenStatus, digestsNow, productionFingerprint
   // 다른 라운드의 red는 이번 판정의 증거도 반증도 아니다 — 짝을 짓지 않고 그렇게만 알린다.
   if ((red?.changeScopeDigest ?? null) !== changeScopeNow) return {status: 'OTHER_ROUND', reasons: [], ...summary, rootCause: null}
   const reasons = []
-  const wellFormed = receipt?.runner === 'web-harness-quality-gate' && red && Object.keys(red.testFileDigests ?? {}).length > 0
+  const wellFormed = receipt?.runner === QUALITY_RUNNER_ID && red && Object.keys(red.testFileDigests ?? {}).length > 0
   if (!wellFormed || red.status !== 'RED_CONFIRMED') reasons.push(`RED_NOT_CONFIRMED:${wellFormed ? red.status : 'malformed'}`)
   if (greenStatus !== 'PASS') reasons.push('GREEN_NOT_PASS')
   if (!red?.paired) {

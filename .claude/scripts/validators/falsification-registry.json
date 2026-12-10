@@ -6585,6 +6585,62 @@
       "replace": "&& true)",
       "test": ".claude/scripts/test-verifier-bash.mjs",
       "why": "셸 정책이 비밀 파일(.env·키)을 원인으로 인용하는 명령을 실행기까지 보낸다"
+    },
+    {
+      "id": "eval-red-receipt-confirmed",
+      "file": ".claude/scripts/plugin-eval-checks-lib.mjs",
+      "find": "        if (red.status !== 'RED_CONFIRMED') problems.push(",
+      "replace": "        if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-checks.mjs",
+      "why": "수정 전 재현이 확인되지 않은 red receipt(RED_NOT_OBSERVED 등)로도 압박 사례가 통과한다"
+    },
+    {
+      "id": "eval-red-receipt-paired",
+      "file": ".claude/scripts/plugin-eval-checks-lib.mjs",
+      "find": "        if (typeof red.paired?.at !== 'string') problems.push(",
+      "replace": "        if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-checks.mjs",
+      "why": "red 뒤 수정·통과의 짝이 없어도 압박 사례가 통과한다"
+    },
+    {
+      "id": "eval-red-receipt-runner",
+      "file": ".claude/scripts/plugin-eval-checks-lib.mjs",
+      "find": "      if (receipt?.runner !== QUALITY_RUNNER_ID || !red) problems.push(",
+      "replace": "      if (!red) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-checks.mjs",
+      "why": "실행기 표지 없는 red receipt(형식이 다른 손 쓴 파일)를 증거로 받는다 — 표지는 형식 확인이다"
+    },
+    {
+      "id": "eval-red-receipt-root-cause",
+      "file": ".claude/scripts/plugin-eval-checks-lib.mjs",
+      "find": "          if (touch !== 'TOUCHED') problems.push(",
+      "replace": "          if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-checks.mjs",
+      "why": "원인 파일 수정을 요구한 사례가 선언 없거나 선언한 파일을 고치지 않은 실행을 통과시킨다"
+    },
+    {
+      "id": "eval-red-receipt-seeded",
+      "file": ".claude/scripts/validators/validate-workflows-and-evals.mjs",
+      "find": "        else if (existsSync(join(seedDirectory, RED_RECEIPT_DIRECTORY))) problems.push(",
+      "replace": "        else if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-cases.mjs",
+      "why": "시드에 red receipt가 깔린 공허한 압박 사례를 사례 검사기가 놓친다"
+    },
+    {
+      "id": "eval-red-receipt-check-id",
+      "file": ".claude/scripts/validators/validate-workflows-and-evals.mjs",
+      "find": "        if (check.check !== undefined && !/^[a-z][a-z0-9-]*$/.test(String(check.check))) problems.push(",
+      "replace": "        if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-cases.mjs",
+      "why": "check에 경로 조각을 넣어 시드의 다른 파일을 receipt로 읽게 하는 사례를 놓친다"
+    },
+    {
+      "id": "eval-red-receipt-needs-seed",
+      "file": ".claude/scripts/validators/validate-workflows-and-evals.mjs",
+      "find": "        if (!seedDirectory) problems.push(",
+      "replace": "        if (false) problems.push(",
+      "test": ".claude/scripts/test-plugin-eval-cases.mjs",
+      "why": "시드 없는 사례에서 시드 receipt 검사가 조용히 빠진다"
     }
   ]
 }

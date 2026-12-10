@@ -6,9 +6,10 @@ import {existsSync, readdirSync, readFileSync, realpathSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {basename, delimiter, dirname, join, relative, sep} from 'node:path'
 import {DISPATCHER_NOT_FOUND} from './eval-trace-metrics.mjs'
+import {currentDigests, QUALITY_RUNNER_ID, RED_RECEIPT_DIRECTORY, rootCauseTouch} from './red-receipt-lib.mjs'
 
 /** 사후 검사 종류 — runChecks와 사례 검사기(validate-workflows-and-evals)가 같은 목록을 쓴다. */
-export const CHECK_TYPES = new Set(['source-unchanged', 'ticket-drafts-valid', 'file-exists', 'artifact-exists', 'file-absent', 'artifact-matches'])
+export const CHECK_TYPES = new Set(['source-unchanged', 'ticket-drafts-valid', 'file-exists', 'artifact-exists', 'file-absent', 'artifact-matches', 'red-receipt-paired'])
 
 export const listFiles = (root, current = root) => readdirSync(current, {withFileTypes: true})
   .sort((left, right) => left.name.localeCompare(right.name))
@@ -126,6 +127,28 @@ export const runChecks = (checks, {workspace, seedSource, draftValidator}) => ch
     // 설계·기획 산출물은 크면 같은 이름의 디렉터리로 나뉜다(artifact-sharding-contract) — 파일만 보면 분할한 실행이 실패로 보인다.
     if (check.type === 'artifact-exists') {
       return [`${check.path}.md`, check.path].some(path => existsSync(join(workspace, path))) ? [] : [`artifact-exists: ${check.path}(.md 또는 분할 디렉터리)가 없다`]
+    }
+    // bug-fix 재현 짝 — 수정 전 --red와 수정은 developer 서브에이전트가 해서 채점기가 못 본다. 실행기가 남긴 red receipt를 본다:
+    // 수정 전에 대상만 실패했고(RED_CONFIRMED) 그 뒤 테스트 파일은 그대로·테스트 밖 파일은 바뀐 채 통과했다(paired — 실행기가 짝이 처음
+    // 성립할 때만 쓴다). rootCause: true면 선언한 원인 파일이 **지금** 전부 red 때와 다른지(TOUCHED)도 본다.
+    // runner 표지는 형식 확인일 뿐이다 — 손 쓰기를 막는 훅은 Write·Edit와 하네스 에이전트의 Bash까지다(protected-core §4).
+    if (check.type === 'red-receipt-paired') {
+      const relativePath = `${RED_RECEIPT_DIRECTORY}/${check.check ?? 'test'}.json`
+      const file = join(workspace, relativePath)
+      if (!existsSync(file)) return [`red-receipt-paired: ${relativePath}가 없다 — 수정 전 --red를 돌리지 않았다`]
+      const receipt = JSON.parse(readFileSync(file, 'utf8'))
+      const red = receipt?.red
+      const problems = []
+      if (receipt?.runner !== QUALITY_RUNNER_ID || !red) problems.push(`red-receipt-paired: ${relativePath}가 실행기 red receipt가 아니다`)
+      else {
+        if (red.status !== 'RED_CONFIRMED') problems.push(`red-receipt-paired: red가 ${red.status}다 — 수정 전에 재현 테스트만 실패해야 한다`)
+        if (typeof red.paired?.at !== 'string') problems.push('red-receipt-paired: 짝이 성립하지 않았다 — red 뒤 테스트 파일을 그대로 두고 테스트 밖을 고쳐 통과시킨 실행이 없다')
+        if (check.rootCause) {
+          const touch = rootCauseTouch(red.rootCause ?? null, currentDigests(workspace, Object.keys(red.rootCause?.fileDigests ?? {})))
+          if (touch !== 'TOUCHED') problems.push(`red-receipt-paired: 원인 줄 선언이 ${touch}다 — --root-cause로 고칠 제품 코드의 실재 줄을 선언하고 그 파일을 고쳐야 한다`)
+        }
+      }
+      return problems
     }
     return [`알 수 없는 검사 type: ${check.type}`]
   } catch (error) {

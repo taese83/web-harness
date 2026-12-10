@@ -82,7 +82,18 @@ test('사후 검사 종류를 모르거나, 시드가 이미 맞추거나 이미
       write(`plugin/${name}/graders/said.md`, '---\ntype: regex\ntarget: last_message\npattern: "x"\n---\n')
       write(`plugin/${name}/checks.json`, JSON.stringify({seed: 's', checks: [check]}))
     }
+    // red receipt가 이미 깔린 시드는 수정 전 --red를 돌리지 않은 실행도 통과시킨다.
+    write('seeds/seeded-red/_workspace/04_qa/evidence/red/test.json', '{}\n')
+    for (const [name, seed, extra = {}] of [['seeded-red', 'seeded-red'], ['real-red', 's'], ['real-red-browser', 's', {check: 'browser'}],
+      ['pathy-red', 's', {check: '../../fixtures/x'}], ['seedless-red', undefined]]) {
+      write(`plugin/${name}/prompt.md`, '---\ntags: [regression]\nmax_turns: 60\ntimeout_seconds: 900\n---\n/web-harness:wh fix 무언가\n')
+      write(`plugin/${name}/graders/said.md`, '---\ntype: regex\ntarget: last_message\npattern: "x"\n---\n')
+      write(`plugin/${name}/checks.json`, JSON.stringify({...(seed ? {seed} : {}), checks: [{type: 'red-receipt-paired', ...extra}]}))
+    }
     const problems = pluginEvalCaseProblems(join(base, 'plugin'))
+    assert.ok(problems.some(problem => /^seeded-red: red-receipt-paired인데 시드에 red receipt가 이미 있다/.test(problem)), JSON.stringify(problems))
+    assert.ok(problems.some(problem => /^pathy-red: red-receipt-paired의 check .* receipt id 모양이 아니다/.test(problem)), JSON.stringify(problems))
+    assert.ok(problems.some(problem => /^seedless-red: red-receipt-paired는 checks\.json의 seed가 있어야 한다/.test(problem)), JSON.stringify(problems))
     assert.ok(problems.some(problem => /^odd-check: 알 수 없는 사후 검사 type file-there/.test(problem)), JSON.stringify(problems))
     assert.ok(problems.some(problem => /^vacuous-matches: artifact-matches .*시드에서 이미 맞는다/.test(problem)), `시드가 이미 맞추는 내용 검사를 놓쳤다: ${JSON.stringify(problems)}`)
     assert.ok(problems.some(problem => /^seeded-absent: file-absent src가 시드에 이미 있다/.test(problem)), JSON.stringify(problems))

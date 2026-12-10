@@ -8,6 +8,7 @@ import {dirname, join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {fileLineRefProblem} from './file-line-ref-lib.mjs'
+import {runChecks} from './plugin-eval-checks-lib.mjs'
 import {
   buildRedRecord, checkRootCause, classifyRed, isTestSidePath, pairRed, parseRedTargets, parseRootCause, rootCauseTouch, testPathKind,
 } from './red-receipt-lib.mjs'
@@ -241,9 +242,13 @@ test('실행기: --root-cause는 수정 전 코드에서 확인해 red에 남고
   assert.equal(red.status, 0, red.stdout + red.stderr)
   assert.equal(receipt(root, 'evidence/red/test.json').red.rootCause.status, 'CITED')
   assert.match(red.stdout, /root cause: CITED src\/math\.ts:1/)
+  // 평가 사후 검사(red-receipt-paired)가 실행기가 쓴 실제 receipt를 읽는다 — 수정 전엔 짝이 없어 잡고, 고친 뒤엔 통과한다.
+  const evalCheck = () => runChecks([{type: 'red-receipt-paired', rootCause: true}], {workspace: root, seedSource: null, draftValidator: null})
+  assert.match(evalCheck().join('\n'), /짝이 성립하지 않았다/)
   writeFileSync(join(root, 'src/math.ts'), FIXED)
   const green = run(root, '--check', 'test')
   assert.equal(receipt(root, 'evidence/test.json').redPair.rootCause, 'TOUCHED')
+  assert.deepEqual(evalCheck(), [], '실행기가 쓴 짝 receipt를 평가 사후 검사가 받아들이지 않았다')
   assert.match(green.stdout, /red-pair: PAIRED \[TT-R1-1\] · root cause: TOUCHED/)
 
   // 다른 파일을 원인으로 선언하고 math.ts만 고치면 짝은 성립해도 root cause는 UNTOUCHED다(증상 우회 또는 잘못된 선언).

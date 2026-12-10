@@ -52,7 +52,8 @@ node .claude/scripts/run-plugin-evals.mjs --case ticket-draft-team-form --runs 1
 - **비용**: 실행마다 실제 모델 호출이다. `--max-cost-usd`(기본 40)가 상한이고, 넘으면 부분 결과로 끝난다(종료 2).
 - **사후 검사**: 사례의 `checks.json`을 실행 뒤 작업 공간에서 결정적으로 본다 — `source-unchanged`(시드와 해시 대조, 쓴 에이전트와
   무관), `ticket-drafts-valid`(배포본의 초안 검사기 그대로), `file-exists`, `artifact-exists`(파일이나 같은 이름의 분할 디렉터리),
-  `file-absent`(멈춰야 할 단계를 넘지 않았는가), `artifact-matches`(파일이나 분할 `INDEX.md`에서 정규식 — 상태 줄·열린 결정).
+  `file-absent`(멈춰야 할 단계를 넘지 않았는가), `artifact-matches`(파일이나 분할 `INDEX.md`에서 정규식 — 상태 줄·열린 결정),
+  `red-receipt-paired`(bug-fix red receipt의 확인·짝, `rootCause: true`면 선언한 원인 파일 수정 — 아직 쓰는 사례가 없다).
   배포본에 있는 스크립트를 디스패처가 못 찾은 실행과 인증 실패로 모델에 닿지 못한 실행은 판정이 아니라 환경 오류다(종료 2) —
   배포본에 디스패처가 있는데 셸이 못 찾은 실행도 환경 오류다. 러너는 부모 세션 PATH에서 설치된 플러그인 bin을 빼고 배포본 bin을
   앞에 둔다(설치본과 같은 조건 — 없으면 서브에이전트가 디스패처를 못 찾는다). 인증이 만료됐으면 `claude auth login` 뒤 다시 돌린다.

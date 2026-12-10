@@ -49,7 +49,10 @@ import {
   validateWorkflowSecurityProjects,
 } from './workflow-security-lib.mjs'
 import {parseCoverageSummary, parseFailureLocations, parseTestSummary} from './quality-output-summary-lib.mjs'
-import {buildRedRecord, changeScopeDigest, checkRootCause, currentDigests, isTestSidePath, pairRed, parseRedTargets, parseRootCause, testPathKind} from './red-receipt-lib.mjs'
+import {
+  buildRedRecord, changeScopeDigest, checkRootCause, currentDigests, isTestSidePath, pairRed, parseRedTargets, parseRootCause, QUALITY_RUNNER_ID,
+  RED_RECEIPT_DIRECTORY, testPathKind,
+} from './red-receipt-lib.mjs'
 import {atomicWriteProjectFile, readOptionalProjectRegularFile} from './safe-project-file-lib.mjs'
 const BASE_CHECKS = new Map([
   ['build', {scripts: ['build'], timeoutMs: 600_000}],
@@ -668,7 +671,6 @@ const discoveredTests = kind => {
 }
 // 수정 전(--red) 실행이면 그 판정을, 아니면 남아 있는 red receipt와의 짝을 싣는다 — 둘 다 receipt status를 바꾸지 않는다(알림).
 // 배포 증거(--all)에는 싣지 않는다. 알림 경로의 오류가 게이트 실행을 멈추지 않게 짝 판정 전체를 감싼다.
-const RED_RECEIPT_DIRECTORY = '_workspace/04_qa/evidence/red'
 const rootCauseLine = rootCause => !rootCause ? 'NOT_DECLARED'
   : `${rootCause.status} ${rootCause.refs.map(entry => entry.problem ? `${entry.ref}(${entry.problem})` : entry.ref).join(', ')}`
 const redEvidenceFor = ({receiptId, status, stdout, stderr, sourceExclusions}) => {
@@ -859,7 +861,7 @@ const executeCheck = (id, definition) => {
   const redFields = definition.testKind && receiptId !== 'coverage' ? redEvidenceFor({receiptId, status, stdout, stderr, sourceExclusions}) : {}
   return {
     schemaVersion: 2,
-    runner: 'web-harness-quality-gate',
+    runner: QUALITY_RUNNER_ID,
     id: receiptId,
     adapterCheckId: lockedProfile ? id : null,
     adapterCommandId: lockedProfile ? definition.commandId ?? null : null,

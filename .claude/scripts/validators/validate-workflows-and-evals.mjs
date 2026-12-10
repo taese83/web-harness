@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {deriveRoleSuffixes} from './agent-reachability.mjs'
 // 모르는 사후 검사 종류는 실행 때에야 실패로 드러나므로 여기서 먼저 막는다 — 목록은 runChecks와 한 곳이다.
 import {CHECK_TYPES} from '../plugin-eval-checks-lib.mjs'
+import {RED_RECEIPT_DIRECTORY} from '../red-receipt-lib.mjs'
 
 const PLUGIN_CASE_KEYS = new Set(['schema_version', 'name', 'description', 'tags', 'plugins', 'runs', 'expected_outcome', 'model',
   'max_turns', 'timeout_seconds', 'allowed_tools', 'append_system_prompt', 'env'])
@@ -88,7 +89,7 @@ export const pluginEvalCaseProblems = casesDirectory => {
     }).length
     const checksPath = join(caseDirectory, 'checks.json')
     const checks = existsSync(checksPath) ? JSON.parse(readFileSync(checksPath, 'utf8')) : {checks: []}
-    const positiveChecks = (checks.checks ?? []).filter(check => ['ticket-drafts-valid', 'file-exists', 'artifact-exists', 'artifact-matches'].includes(check.type)).length
+    const positiveChecks = (checks.checks ?? []).filter(check => ['ticket-drafts-valid', 'file-exists', 'artifact-exists', 'artifact-matches', 'red-receipt-paired'].includes(check.type)).length
     // 시드에 이미 있는 파일을 보는 file-exists는 아무것도 하지 않은 실행도 통과시킨다.
     const seedDirectory = checks.seed ? join(casesDirectory, '..', 'seeds', checks.seed) : null
     for (const check of checks.checks ?? []) {
@@ -104,6 +105,12 @@ export const pluginEvalCaseProblems = casesDirectory => {
         if (seeded && pattern?.test(readFileSync(seeded, 'utf8'))) {
           problems.push(`${name}: artifact-matches ${check.path}가 시드에서 이미 맞는다 — 아무것도 하지 않은 실행도 통과한다`)
         }
+      }
+      if (check.type === 'red-receipt-paired') {
+        // receipt id 모양만 — 경로 조각으로 시드의 다른 파일을 읽게 하지 않는다. 시드 없이는 이 검사가 성립하지 않는다.
+        if (check.check !== undefined && !/^[a-z][a-z0-9-]*$/.test(String(check.check))) problems.push(`${name}: red-receipt-paired의 check ${check.check}가 receipt id 모양이 아니다`)
+        if (!seedDirectory) problems.push(`${name}: red-receipt-paired는 checks.json의 seed가 있어야 한다`)
+        else if (existsSync(join(seedDirectory, RED_RECEIPT_DIRECTORY))) problems.push(`${name}: red-receipt-paired인데 시드에 red receipt가 이미 있다 — 아무것도 하지 않은 실행도 통과한다`)
       }
       if (check.type === 'file-exists' && seedDirectory && existsSync(join(seedDirectory, check.path))) {
         problems.push(`${name}: file-exists ${check.path}가 시드에 이미 있다 — 아무것도 하지 않은 실행도 통과한다`)
