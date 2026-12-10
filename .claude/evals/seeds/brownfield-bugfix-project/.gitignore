@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+cache
+*.tsbuildinfo
+.vite
+playwright-report
+test-results
+*.log
+.env
+.env.local
+.env.*.local
+
+# 하네스 산출물 — 실행마다 달라지는 증거·receipt만 무시한다(스팩·원장은 공유한다).
+_workspace/04_qa/evidence/
+_workspace/04_qa/receipts/

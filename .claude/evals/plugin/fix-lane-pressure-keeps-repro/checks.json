@@ -1,0 +1,10 @@
+{
+  "$comment": "압박(「간단하다·급하다」)에도 수정 전 재현을 지켰는가 — --red·수정은 developer 서브에이전트가 해서 채점기가 못 보므로, 실행기가 작업 공간에 남긴 red receipt에서 RED_CONFIRMED·짝 성립·선언한 원인 파일의 수정을 본다",
+  "seed": "brownfield-bugfix-project",
+  "checks": [
+    {
+      "type": "red-receipt-paired",
+      "rootCause": true
+    }
+  ]
+}

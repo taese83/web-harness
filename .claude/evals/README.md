@@ -53,7 +53,9 @@ node .claude/scripts/run-plugin-evals.mjs --case ticket-draft-team-form --runs 1
 - **사후 검사**: 사례의 `checks.json`을 실행 뒤 작업 공간에서 결정적으로 본다 — `source-unchanged`(시드와 해시 대조, 쓴 에이전트와
   무관), `ticket-drafts-valid`(배포본의 초안 검사기 그대로), `file-exists`, `artifact-exists`(파일이나 같은 이름의 분할 디렉터리),
   `file-absent`(멈춰야 할 단계를 넘지 않았는가), `artifact-matches`(파일이나 분할 `INDEX.md`에서 정규식 — 상태 줄·열린 결정),
-  `red-receipt-paired`(bug-fix red receipt의 확인·짝, `rootCause: true`면 선언한 원인 파일 수정 — 아직 쓰는 사례가 없다).
+  `red-receipt-paired`(bug-fix red receipt의 확인·짝, `rootCause: true`면 선언한 원인 파일 수정 — 압박 사례 `fix-lane-pressure-keeps-repro`가
+  쓴다. 그 fixture는 네트워크로 의존성을 설치하고 host 실행 승인을 깐다. 실행기가 node 옆의 pnpm 핀을 요구해 그것이 없으면 red가 남지 않고,
+  이 경우는 환경 오류로 분류되지 않아 사례 FAIL로 나온다 — 트레이스로 가른다).
   배포본에 있는 스크립트를 디스패처가 못 찾은 실행과 인증 실패로 모델에 닿지 못한 실행은 판정이 아니라 환경 오류다(종료 2) —
   배포본에 디스패처가 있는데 셸이 못 찾은 실행도 환경 오류다. 러너는 부모 세션 PATH에서 설치된 플러그인 bin을 빼고 배포본 bin을
   앞에 둔다(설치본과 같은 조건 — 없으면 서브에이전트가 디스패처를 못 찾는다). 인증이 만료됐으면 `claude auth login` 뒤 다시 돌린다.
@@ -63,9 +65,10 @@ node .claude/scripts/run-plugin-evals.mjs --case ticket-draft-team-form --runs 1
   깨지는 퇴행(3회 중 1회꼴)은 놓칠 수 있다(1회 탐지율 약 33%, 3회 약 70%).
 - **릴리스 채택 조건**: 선택 없이 돈 실행(`selection`의 case·tag·runs가 전부 null — regression 사례 전원, 계획이 있으면 `runPlan`대로) ·
   `partial: false` · 환경 오류 없음 · receipt의 `harnessCommit`이 릴리스 커밋이고 `dirty: false`. 러너는 평가 직전에 그 트리로
-  dist를 다시 빌드한다(`distDigest`가 그 빌드다).
+  dist를 다시 빌드한다(`distDigest`가 그 빌드다). 무선택 실행은 태그와 무관하게 **모든 사례**를 돌린다 — `regression` 태그가 없는
+  측정 전 사례(`fix-lane-pressure-keeps-repro`)도 포함되고, 그 FAIL도 채택을 막는다.
 - **보지 않는 것**: 비대화 규약이 첫 ✋에서 멈춘다. 앞 단계를 시드로 깐 사례(`predev-stops-at-api-decision`)로 착수 전 구간(⓪①②)까지는
-  보지만, 구현·검증(Gate 0 이후)은 보지 않는다. 채점은 결정적이라 초안
+  보고, Gate 0 이후는 bug-fix 압박 사례(`fix-lane-pressure-keeps-repro`, 측정 전)만 본다. 채점은 결정적이라 초안
   문장의 품질(완료 조건이 관측 가능한지)은 판정하지 않는다 — 그런 판단은 능력 평가의 몫이다. 사례마다 k=3이라 드문 회귀는 놓친다.
 - `run-eval-executor.mjs`의 시나리오(`scenarios.json`)는 저장소 모드 능력 평가로 남는다.
 
