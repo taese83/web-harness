@@ -1,6 +1,6 @@
-import {realpathSync, statSync} from 'node:fs'
-import {extname, relative, resolve, sep} from 'node:path'
-import {scanDirectoryForSensitiveEntries} from './sensitive-access-policy-lib.mjs'
+import {readdirSync, realpathSync, statSync} from 'node:fs'
+import {extname, join, relative, resolve, sep} from 'node:path'
+import {scanDirectoryForSensitiveEntries, SKIP_SCAN_DIRECTORIES} from './sensitive-access-policy-lib.mjs'
 import {attachedWorktreeRoots} from './worktree-roots-lib.mjs'
 
 const MAX_COMMAND_LENGTH = 8192
@@ -287,6 +287,34 @@ const failExclusions = (label, ineffective, exclusions, optionsEnded) => {
   throw error
 }
 
+// 보호 제외 6종의 파일 이름 부분 — 이 이름이 트리에 하나도 없으면 제외를 붙여도 검색 결과가 같다.
+const PROTECTED_NAME = /^\.env|\.(?:pem|key)$|^id_|secret|credential/i
+/**
+ * 보호 제외가 실제로 가릴 것이 있는가. 명령을 바꾸면(updatedInput) 자동 모드가 같은 응답의 다른 Bash 호출을 거부하므로 필요할 때만 붙인다.
+ * 모르면 true다(붙인다): 걸러야 할 이름, 비밀 트리 검사가 들여다보지 않는 하위 폴더, 읽기 오류, 상한 초과. 적은 경로(심볼릭 링크 이름·파일 대상 포함)와 실제 경로의 이름도 본다.
+ */
+export const exclusionsMatter = (projectRoot, directories, {limit = 50_000, typed = [], cwd = projectRoot} = {}) => {
+  let visited = 0
+  const named = path => relative(projectRoot, path).split(sep).some(segment => PROTECTED_NAME.test(segment))
+  try {
+    if (typed.some(path => named(resolve(cwd, path)))) return true
+    for (const start of directories) {
+      if (named(start)) return true
+      const pending = [start]
+      while (pending.length) {
+        const directory = pending.pop()
+        for (const entry of readdirSync(directory, {withFileTypes: true})) {
+          if (PROTECTED_NAME.test(entry.name) || SKIP_SCAN_DIRECTORIES.has(entry.name) || entry.isSymbolicLink()) return true
+          if (entry.isDirectory()) pending.push(join(directory, entry.name))
+          visited += 1
+          if (visited > limit) return true
+        }
+      }
+    }
+  } catch { return true }
+  return false
+}
+
 // 재귀 rg 검색의 보호 glob — 대상 트리 비밀 검사(denySensitiveTree)가 이름 목록으로 못 잡는 파일(*secret*·*.pem 등)의 방어
 const RG_RECURSIVE_EXCLUDE_GLOBS = [
   '!**/.env*', '!**/*.pem', '!**/*.key', '!**/id_*', '!**/*secret*', '!**/*credential*',
@@ -360,14 +388,15 @@ const validateGrep = (args, context) => {
   if (paths.length === 0 || paths.length > 32) {
     fail('DENY_ARGUMENTS', 'grep requires 1-32 explicit paths; stdin search is blocked.')
   }
-  let hasDirectoryTarget = false
+  const directories = []
   for (const path of paths) {
     const real = readablePath(path, context)
     if (statSync(real).isDirectory()) {
-      hasDirectoryTarget = true
       denySensitiveTree(real, context)
+      directories.push(real)
     }
   }
+  const hasDirectoryTarget = directories.length > 0
   if (!recursive && hasDirectoryTarget) {
     fail('DENY_ARGUMENTS', 'grep on a directory requires -r; otherwise pass regular files.')
   }
@@ -376,7 +405,7 @@ const validateGrep = (args, context) => {
   // rg 쪽은 이미 `hasDirectoryTarget`으로 좁혀 있었다 — 두 검색기를 같은 판정으로 맞춘다.
   if (recursive && hasDirectoryTarget) {
     const ineffective = ineffectiveExclusions(GREP_RECURSIVE_EXCLUDES, ordered, value => value.startsWith('--include='))
-    if (ineffective.length > 0) failExclusions('grep', ineffective, ineffective, optionsEnded)
+    if (ineffective.length > 0 && exclusionsMatter(context.projectRoot, directories, {typed: paths, cwd: context.cwd})) failExclusions('grep', ineffective, ineffective, optionsEnded)
   }
 }
 
@@ -430,18 +459,18 @@ const validateRg = (args, context) => {
   if (!fixedStrings && expressions.some(pattern => pattern.includes('\\|'))) {
     fail('DENY_ARGUMENTS', "rg alternation is a bare | — \\| matches a literal pipe; write 'a|b' or repeat -e (use -F to search a literal pipe).")
   }
-  // 디렉터리 대상(재귀 검색)은 보호 glob이 효력 있게(마지막 포함 glob 뒤) 붙어야 연다. hidden·ignore 해제 옵션은 allowlist 밖이다.
-  let hasDirectoryTarget = false
+  // 디렉터리 대상(재귀 검색)은 가릴 것이 있으면 보호 glob이 효력 있게(마지막 포함 glob 뒤) 붙어야 연다. hidden·ignore 해제 옵션은 allowlist 밖이다.
+  const directories = []
   for (const path of paths) {
     const real = readablePath(path, context)
     if (statSync(real).isDirectory()) {
-      hasDirectoryTarget = true
       denySensitiveTree(real, context)
+      directories.push(real)
     }
   }
-  if (hasDirectoryTarget) {
+  if (directories.length > 0) {
     const ineffective = ineffectiveExclusions(RG_RECURSIVE_EXCLUDE_GLOBS, globValues, glob => !RG_RECURSIVE_EXCLUDE_GLOBS.includes(glob))
-    if (ineffective.length > 0) {
+    if (ineffective.length > 0 && exclusionsMatter(context.projectRoot, directories, {typed: paths, cwd: context.cwd})) {
       failExclusions('rg search', ineffective.map(glob => `-g '${glob}'`), ineffective.flatMap(glob => ['-g', glob]), optionsEnded)
     }
   }
@@ -1146,7 +1175,7 @@ const BASH_POLICY_REMEDY = {
     + " — no pipes, redirects, `&&`, `;` or newlines. Limit output with the command's own flags, e.g. `rg -n -m 20 'PATTERN' FILE` or `head -n 200 FILE`.",
   DENY_SHELL_EXPANSION: `${READ_WITH_TOOLS} In Bash: no \`$VAR\`, \`$(…)\`, backticks or backslash escapes — write literal paths and single-quote patterns, e.g. \`rg -n 'PATTERN' FILE\`.`,
   DENY_AMBIGUOUS_SYNTAX: `${READ_WITH_TOOLS} In Bash: no unquoted \`*\`, \`?\`, braces, parentheses or \`#\` — single-quote the pattern and name paths explicitly, e.g. \`rg -n 'PATTERN' FILE\` or \`ls DIR\`.`,
-  DENY_ARGUMENTS: `${READ_WITH_TOOLS} In Bash, fix the argument the reason names. Read forms that pass: ${READ_FORMS}; directory searches get missing exclusions added for you unless the reason says to add them yourself.`,
+  DENY_ARGUMENTS: `${READ_WITH_TOOLS} In Bash, fix the argument the reason names. Read forms that pass: ${READ_FORMS}; directory searches get missing exclusions added for you when the tree needs them, unless the reason says to add them yourself.`,
   DENY_COMMAND: 'Allowed: pwd, ls, cat, head, tail, wc, rg, grep, `web-harness-read PATH` (plugin docs), and the approved `node .claude/scripts/<validator>.mjs` / `web-harness-script <name>` checks. '
     + 'For anything else use the Read/Grep/Glob tools — instead of find or ls -R use Glob (if Glob is unavailable: `rg --files DIR`), instead of sed -n use Read with offset/limit.',
   DENY_NETWORK: 'Raw git/network/package commands are not available to subagents. For git use the typed runner: '

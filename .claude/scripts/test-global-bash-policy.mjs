@@ -119,9 +119,7 @@ test('정규 파일 대상 grep -r는 디렉터리 exclude를 요구하지 않�
   const file = 'node .claude/scripts/global-bash-policy-lib.mjs'.split(' ')[1]
   assert.equal(decide(`grep -rn token ${file}`).allowed, true, '파일 하나에는 exclude가 막을 것이 없다')
   assert.equal(decide(`rg -n token ${file}`).allowed, true, 'rg와 같은 판정이어야 한다')
-  const guarded = decide('grep -rn token .claude/scripts')
-  assert.equal(guarded.code, 'ALLOW_EXCLUSIONS_ADDED', '디렉터리에는 여전히 exclude가 붙는다')
-  assert.match(guarded.updatedInput.command, /^grep -rn token \.claude\/scripts '--exclude=\.env\*' .* --exclude-dir=node_modules$/)
+  assert.equal(decide('grep -rn token .claude/scripts/ticket').code, 'ALLOW_BOUNDED_READ', '가릴 것이 없는 디렉터리는 원래 명령으로 연다')
 })
 
 // 디렉터리 검색의 보호 제외는 막는 대신 붙여 연다. 붙인 명령은 처음부터 다시 판정되므로 다른 거부(비밀 트리·금지 옵션)는 그대로다.
@@ -135,6 +133,8 @@ test('보호 제외 자동 추가: 바뀐 명령만 열리고, 비밀 트리·�
   try {
     mkdirSync(join(root, 'app/src'), {recursive: true})
     writeFileSync(join(root, 'app/src/a.ts'), 'export const a = 1\n')
+    writeFileSync(join(root, 'app/src/client_secret.ts'), 'export const b = 1\n')
+    assert.match(run('grep -rn token app/src').updatedInput.command, /^grep -rn token app\/src '--exclude=\.env\*' .* --exclude-dir=node_modules$/)
     const rg = run('rg -n -A 2 token app/src')
     assert.equal(rg.code, 'ALLOW_EXCLUSIONS_ADDED')
     assert.equal(rg.updatedInput.timeout, 1000, '다른 입력 필드는 그대로 둔다')
@@ -240,4 +240,47 @@ test('보호 제외는 포함 glob이 있어도 실제로 비밀 이름 파일�
       assert.deepEqual(listed(command), ['docs/a.md'], `${command}: 보호 제외가 효력을 잃었다`)
     }
   })
+})
+
+// 명령을 바꾸면 자동 모드가 같은 응답의 다른 Bash 호출을 거부한다 — 가릴 것이 없으면 바꾸지 않되, 있으면 반드시 가린다.
+test('보호 제외는 가릴 것이 있을 때만 붙인다 — 없으면 결과가 같고, 있으면 내용이 나오지 않는다', async () => {
+  const {mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync} = await import('node:fs')
+  const {spawnSync} = await import('node:child_process')
+  const {join, dirname} = await import('node:path')
+  const {tmpdir} = await import('node:os')
+  const {exclusionsMatter} = await import('./global-bash-policy-lib.mjs')
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bash-exclusions-needed-')))
+  const put = path => { mkdirSync(dirname(join(root, path)), {recursive: true}); writeFileSync(join(root, path), 'needle\n') }
+  const judge = command => evaluateGlobalBashPolicy({agent_type: 'developer', tool_name: 'Bash', cwd: root, tool_input: {command}},
+    {environment: {CLAUDE_PROJECT_DIR: root}, processCwd: root})
+  const sh = command => spawnSync('/bin/sh', ['-c', command], {cwd: root, encoding: 'utf8'}).stdout.split('\n').filter(Boolean).sort()
+  try {
+    for (const path of ['clean/a.ts', 'clean/deep/b.md']) put(path)
+    for (const [command, excluded] of [["rg -l needle clean", G], ["rg -l needle clean -g '*.ts'", G], ['grep -rl needle clean', E]]) {
+      const decision = judge(command)
+      assert.deepEqual([decision.allowed, decision.updatedInput], [true, undefined], command)
+      assert.deepEqual(sh(command), sh(`${command} ${excluded}`), `${command}: 제외를 붙인 결과와 다르다`)
+      assert.ok(sh(command).length > 0, command)
+    }
+    for (const name of ['id_rsa', 'client_secret.json', 'aws-credential.txt', 'Client_Secret.json', 'nested/deep/my-secret-note.md']) {
+      const directory = `hit-${name.replace(/[^a-z]/gi, '')}`.replace(/secret|credential/gi, 'x')
+      put(`${directory}/plain.ts`); put(`${directory}/${name}`)
+      for (const command of [`rg -l needle ${directory}`, `grep -rl needle ${directory}`]) {
+        const decision = judge(command)
+        assert.equal(decision.code, 'ALLOW_EXCLUSIONS_ADDED', `${command}: ${name}를 가리지 않는다`)
+        if (name !== 'Client_Secret.json') assert.deepEqual(sh(decision.updatedInput.command), [`${directory}/plain.ts`], command)
+      }
+    }
+    for (const skipped of ['node_modules', 'dist']) {
+      put(`pkg-${skipped}/${skipped}/x.ts`)
+      assert.equal(judge(`rg -l needle pkg-${skipped}`).code, 'ALLOW_EXCLUSIONS_ADDED', `${skipped} 안은 들여다보지 않았다`)
+    }
+    put('my-secret-area/a.ts')
+    assert.equal(judge('rg -l needle my-secret-area').code, 'ALLOW_EXCLUSIONS_ADDED', '대상 폴더 이름이 보호 이름이면 붙인다')
+    put('notes/api-secret-plan.md')
+    assert.equal(judge('grep -rl needle clean notes/api-secret-plan.md').code, 'ALLOW_EXCLUSIONS_ADDED', '파일 대상의 이름도 본다')
+    put('envdir/.env'); assert.equal(judge('rg -l needle envdir').allowed, false, '비밀 트리는 그대로 막는다')
+    assert.equal(exclusionsMatter(root, [join(root, 'absent')]), true, '읽지 못하면 붙이는 쪽이다')
+    assert.equal(exclusionsMatter(root, [join(root, 'clean')], {limit: 1}), true, '상한을 넘으면 붙이는 쪽이다')
+  } finally { rmSync(root, {recursive: true, force: true}) }
 })

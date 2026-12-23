@@ -8,6 +8,7 @@ import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {harnessAgentName, isPluginBuild} from './agent-identity.mjs'
 import {sessionsDirectory} from './harness-session-mode.mjs'
+import {rememberProceed} from './spawn-notice-lib.mjs'
 import {consumerAreas, implementationGuidance, markerPath, referenceContext, turnGuidance} from './reference-areas-lib.mjs'
 
 const STALE_MS = 24 * 60 * 60 * 1000
@@ -18,6 +19,8 @@ try {
   const input = JSON.parse(source)
   const projectRoot = realpathSync(process.env.CLAUDE_PROJECT_DIR ?? input.cwd)
   const agentName = harnessAgentName(input.agent_type, {projectRoot})
+  // 워크플로 finding 질문을 받은 스폰이 시작했다 — 사용자가 알고 진행한 것이다(guard-developer-spawn의 짝).
+  if (agentName === 'developer') { try { rememberProceed({sessionId: input.session_id, projectRoot}) } catch { /* 다음 세션에 다시 묻는다 */ } }
   const context = agentName ? referenceContext(projectRoot, agentName, {pluginBuild: isPluginBuild()}) : null
   const guidance = agentName ? [implementationGuidance(agentName), turnGuidance(agentName)].filter(Boolean).join('\n') || null : null
   if (context) {

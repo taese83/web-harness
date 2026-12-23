@@ -7,7 +7,7 @@ import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {directCheckInstruction} from './guard-developer-spawn.mjs'
+import {directCheckInstruction, judgeDeveloperSpawn} from './guard-developer-spawn.mjs'
 import {checkScopeSize} from './validate-development-readiness.mjs'
 import {recordWorkflowSecurityAcceptance} from './workflow-security-acceptance.mjs'
 import {validateWorkflowSecurityProjects} from './workflow-security-lib.mjs'
@@ -32,7 +32,10 @@ const withProject = (files, run) => {
         input: raw ?? JSON.stringify({tool_name: tool, session_id: session, cwd: root, tool_input: toolInput})})
       return {code: result.status, stderr: result.stderr, output: result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : null}
     }
-    return run({root, spawn})
+    const start = session => spawnSync(process.execPath, [join(HERE, 'inject-implementation-references.mjs')], {encoding: 'utf8', cwd: root,
+      env: {...process.env, CLAUDE_PROJECT_DIR: root, HOME: home, USERPROFILE: home},
+      input: JSON.stringify({hook_event_name: 'SubagentStart', agent_type: 'developer', agent_id: `a-${session}`, session_id: session, cwd: root})})
+    return run({root, spawn, start})
   } finally { rmSync(base, {recursive: true, force: true}) }
 }
 const scope = (count, extra = {}) => '# scope\n\n```json change-scope\n'
@@ -115,6 +118,45 @@ test('인수되지 않은 워크플로 finding은 세션마다 한 번 묻고, �
   assert.equal(spawn(developer()).output, null)
   writeFileSync(join(root, '.github/workflows/deploy.yml'), WORKFLOW)
   assert.equal(spawn(developer()).output.permissionDecision, 'ask')
+}))
+
+test('질문을 받고 시작한 스폰은 기억해 다음 세션에 묻지 않고, 거절 뒤 재스폰은 기억하지 않는다', () => withProject({'package.json': '{}', '.github/workflows/ci.yml': WORKFLOW}, ({root, spawn, start}) => {
+  assert.equal(spawn(developer()).output.permissionDecision, 'ask')
+  assert.equal(spawn(developer()).output, null, '거절된 뒤 다시 부른 스폰')
+  start('s1')
+  assert.equal(spawn(developer(), {session: 's2'}).output.permissionDecision, 'ask', '질문 없이 나간 스폰을 사용자의 결정으로 읽었다')
+  start('s2')
+  assert.equal(spawn(developer(), {session: 's3'}).output, null, '진행한 결정을 기억하지 않았다')
+  writeFileSync(join(root, '.github/workflows/ci.yml'), `${WORKFLOW}# changed\n`)
+  assert.equal(spawn(developer(), {session: 's4'}).output.permissionDecision, 'ask', '워크플로가 바뀌었는데 묻지 않았다')
+}))
+
+test('거절된 질문은 다음 스폰이 계획 패스이거나 막힌 스폰이어도 진행 결정이 되지 않는다', () => withProject({'package.json': '{}', '.github/workflows/ci.yml': WORKFLOW}, ({root, spawn, start}) => {
+  assert.equal(spawn(developer()).output.permissionDecision, 'ask')
+  mkdirSync(join(root, '_workspace/03_dev'), {recursive: true})
+  writeFileSync(join(root, '_workspace/03_dev/change-scope.md'), scope(1, {PHASE: 'plan'}))
+  assert.equal(spawn(developer()).output, null)
+  start('s1')
+  rmSync(join(root, '_workspace'), {recursive: true})
+  assert.equal(spawn(developer(), {session: 's2'}).output.permissionDecision, 'ask', '거절된 질문을 진행 결정으로 적었다')
+  assert.equal(spawn(developer(INSTRUCTIONS[0]), {session: 's2'}).code, 2)
+  start('s2')
+  assert.equal(spawn(developer(), {session: 's3'}).output.permissionDecision, 'ask')
+}))
+
+test('함께 뜬 스폰: 질문 표시가 남은 채 질문 없이 나가는 스폰은 그 표시를 지운다', () => withProject({'package.json': '{}', '.github/workflows/ci.yml': WORKFLOW}, ({root}) => {
+  const home = join(dirname(root), 'home')
+  const input = {tool_name: 'Agent', session_id: 'p', cwd: root, tool_input: developer()}
+  assert.equal(judgeDeveloperSpawn(input, {root, home}).output.hookSpecificOutput.permissionDecision, 'ask')
+  const path = join(home, '.claude/web-harness/sessions/spawn-p.json')
+  const asked = readFileSync(path, 'utf8')
+  assert.match(asked, /pending-workflow/)
+  // 두 훅이 겹친 순간을 재현한다 — 첫 지우기 뒤에 다른 스폰의 표시가 들어온다.
+  let writes = 0
+  const racing = {...input, get tool_input() { writes += 1; if (writes > 1) writeFileSync(path, asked); return developer() }}
+  assert.equal(judgeDeveloperSpawn(racing, {root, home}), null)
+  assert.ok(writes > 1, '경합을 재현하지 못했다')
+  assert.doesNotMatch(readFileSync(path, 'utf8'), /pending-workflow/)
 }))
 
 test('물었다고 기록할 수 없으면 묻지 않고 알리기만 한다 — 매번 거부되는 길을 만들지 않는다', () => withProject({'package.json': '{}', '.github/workflows/ci.yml': WORKFLOW}, ({spawn}) => {

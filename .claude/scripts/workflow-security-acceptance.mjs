@@ -81,16 +81,22 @@ export function recordWorkflowSecurityAcceptance(projectRoot, findings, {now = (
 
 /**
  * 인수에 덮이지 않은 워크플로 finding — 착수 점검과 스폰 훅이 함께 쓴다(읽기만 한다). `real`은 실행기처럼 실제 경로여야 한다.
- * @returns {{findings: string[], error: string|null, state: string}}
+ * `identity`는 덮이지 않은 finding의 파일·내용 digest·코드다 — 내용이 바뀌었는지 가리는 데 쓴다.
+ * @returns {{findings: string[], identity: string[], error: string|null, state: string}}
  */
 export function unacceptedWorkflowFindings(real) {
   const acceptance = readWorkflowSecurityAcceptance(real)
   const findings = []
+  const identity = new Set()
   let error = null
   try {
     validateWorkflowSecurityProjects({repositoryRoot: real, manifest: {schemaVersion: 1, projects: [{root: '.', generatedPaths: [], trustedPromotionActions: []}]},
       pass: () => {}, fail: message => findings.push(message),
-      acceptFinding: finding => acceptance.state === 'valid' && acceptanceCovers(acceptance.record, finding)})
+      acceptFinding: finding => {
+        if (acceptance.state === 'valid' && acceptanceCovers(acceptance.record, finding)) return true
+        identity.add(`${finding.workflowPath}:${finding.sha256}:${finding.code}`)
+        return false
+      }})
   } catch (cause) { error = cause instanceof Error ? cause.message : String(cause) }
-  return {findings, error, state: acceptance.state}
+  return {findings, identity: [...identity].sort(), error, state: acceptance.state}
 }

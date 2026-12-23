@@ -4075,6 +4075,46 @@
       "why": "분할 기준을 넘겨도 아무도 알리지 않는다"
     },
     {
+      "id": "exclusions-matter-protected-name",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "if (PROTECTED_NAME.test(entry.name) || SKIP",
+      "replace": "if (SKIP",
+      "test": ".claude/scripts/test-global-bash-policy.mjs",
+      "why": "가릴 파일이 있는데 제외 없이 검색해 비밀 이름의 파일 내용이 나온다"
+    },
+    {
+      "id": "exclusions-matter-fails-closed",
+      "file": ".claude/scripts/global-bash-policy-lib.mjs",
+      "find": "  } catch { return true }\n  return false\n}",
+      "replace": "  } catch { return false }\n  return false\n}",
+      "test": ".claude/scripts/test-global-bash-policy.mjs",
+      "why": "트리를 읽지 못했는데 가릴 것이 없다고 본다"
+    },
+    {
+      "id": "proceed-race-clears-marker",
+      "file": ".claude/scripts/guard-developer-spawn.mjs",
+      "find": "    if (notice === 'seen') clearPendingQuestion(input.session_id, home)\n",
+      "replace": "    // 지우지 않는다\n",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "함께 뜬 스폰이 질문 없이 나가면서 아직 답하지 않은 질문을 진행 결정으로 남긴다"
+    },
+    {
+      "id": "proceed-bound-to-workflow",
+      "file": ".claude/scripts/spawn-notice-lib.mjs",
+      "find": " && record.workflow === key",
+      "replace": " && true",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "워크플로가 바뀌어도 옛 결정으로 다시 묻지 않는다"
+    },
+    {
+      "id": "proceed-cleared-by-next-spawn",
+      "file": ".claude/scripts/guard-developer-spawn.mjs",
+      "find": "  clearPendingQuestion(input.session_id, home)\n",
+      "replace": "  // 지우지 않는다\n",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "거절된 질문이 다음 계획 패스 스폰에서 진행 결정으로 기록된다"
+    },
+    {
       "id": "human-approval-hook-in-plugin",
       "file": ".claude/scripts/build-plugin.mjs",
       "find": "  ['Bash|Write|Edit', 'enforce-human-approval.mjs'],\n",

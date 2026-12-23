@@ -3,21 +3,21 @@
 //
 // 왜 스폰 순간인가: 같은 규칙이 산문(retry-policy.md)과 착수 점검 경고에 있어도 메인이 지나치면 스폰 하나가 통째로 낭비된다.
 //   1. 지시문이 pnpm·npx로 검사를 직접 돌리라고 하면 막는다 — 셸 정책이 그 명령을 반드시 거부한다. 고쳐서 바로 다시 스폰하면 된다.
-//   2. 인수되지 않은 워크플로 보안 finding이 있으면 사용자에게 묻는다(세션마다 같은 finding 집합에 한 번) — 실행기 --check가 전부 막힌다.
+//   2. 인수되지 않은 워크플로 보안 finding이 있으면 사용자에게 묻는다(세션마다 한 번, 진행을 고르면 워크플로가 바뀔 때까지 다시 묻지
+//      않는다 — spawn-notice-lib) — 실행기 --check가 전부 막힌다.
 //      묻기만 한다: 인수·보안 검사는 그대로다. 비대화 실행에서는 첫 스폰이 자동 거부되고 다시 부르면 통과한다. 물었다고 기록할 수
 //      없으면(세션 모름·홈 쓰기 불가) 묻지 않고 알리기만 한다 — 매번 거부되는 막다른 길을 만들지 않는다.
 //   3. 쓰기 경로가 분할 기준을 넘으면 알린다(세션마다 같은 범위에 한 번, 막지 않는다). 이 알림은 도구 결과와 함께 와서 이미 나간
 //      스폰은 못 멈춘다 — 스폰 전 알림은 착수 점검(`scope-size`)이 한다.
 // 계획 패스(PHASE: plan)에는 1만 본다. 훅 오류는 통과다 — 안내 층이라 스폰을 세우지 않는다. 한계는 protected-core §4.
-import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs'
+import {existsSync, readFileSync, realpathSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {harnessAgentName} from './agent-identity.mjs'
 import {parseChangeScopeAllowedPaths, scopeSizeNotice} from './change-scope-lib.mjs'
-import {sessionsDirectory} from './harness-session-mode.mjs'
 import {recordHookDenial} from './hook-denial-log-lib.mjs'
+import {clearPendingQuestion, digest, firstNotice, hasProceeded} from './spawn-notice-lib.mjs'
 import {unacceptedWorkflowFindings} from './workflow-security-acceptance.mjs'
 
 const CHECK_WORD = '(?:exec|run|test|vitest|jest|playwright|eslint|stylelint|prettier|tsc|lint|format|type-?check|build)'
@@ -44,24 +44,6 @@ export function directCheckInstruction(prompt) {
   return null
 }
 
-const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)
-const noticePath = (sessionId, home) => join(sessionsDirectory(home), `spawn-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
-
-/** 이 세션에서 처음 알리는 내용이면 기록한다. @returns {'first'|'seen'|'unrecorded'} unrecorded는 세션을 모르거나 기록하지 못했다. */
-const firstNotice = (sessionId, key, home) => {
-  if (typeof sessionId !== 'string' || !sessionId) return 'unrecorded'
-  const path = noticePath(sessionId, home)
-  let seen = []
-  try { seen = JSON.parse(readFileSync(path, 'utf8')) } catch { /* 첫 알림 */ }
-  if (!Array.isArray(seen)) seen = []
-  if (seen.includes(key)) return 'seen'
-  try {
-    mkdirSync(sessionsDirectory(home), {recursive: true})
-    writeFileSync(path, `${JSON.stringify([...seen, key])}\n`)
-  } catch { return 'unrecorded' }
-  return 'first'
-}
-
 const readScope = root => {
   const path = join(root, '_workspace/03_dev/change-scope.md')
   return existsSync(path) ? parseChangeScopeAllowedPaths(readFileSync(path, 'utf8')) : {paths: [], phase: null}
@@ -71,6 +53,7 @@ const readScope = root => {
 export function judgeDeveloperSpawn(input, {root, home = homedir()}) {
   if (!['Agent', 'Task'].includes(input?.tool_name)) return null
   if (harnessAgentName(input.tool_input?.subagent_type, {projectRoot: root}) !== 'developer') return null
+  clearPendingQuestion(input.session_id, home)
   const instruction = directCheckInstruction(input.tool_input?.prompt)
   if (instruction) {
     return {deny: `developer 스폰 지시가 패키지 매니저로 검사를 직접 돌리라고 한다: 「${instruction.slice(0, 200)}」 — developer의 셸 정책이 이 명령을 거부한다. `
@@ -79,14 +62,17 @@ export function judgeDeveloperSpawn(input, {root, home = homedir()}) {
   }
   const scope = readScope(root)
   if (scope.phase === 'plan') return null
-  const {findings} = existsSync(join(root, 'package.json')) ? unacceptedWorkflowFindings(root) : {findings: []}
-  if (findings.length > 0) {
-    const notice = firstNotice(input.session_id, `workflow:${digest(findings)}`, home)
+  const {findings, identity} = existsSync(join(root, 'package.json')) ? unacceptedWorkflowFindings(root) : {findings: [], identity: []}
+  const workflowKey = digest([findings, identity])
+  if (findings.length > 0 && !hasProceeded(root, workflowKey, home)) {
+    const notice = firstNotice(input.session_id, `workflow:${workflowKey}`, home, {question: workflowKey})
+    // 함께 뜬 다른 스폰이 막 물었다 — 이 스폰은 질문 없이 나가므로 그 표시를 지운다(기억하지 못하면 다음 세션에 다시 물을 뿐이다).
+    if (notice === 'seen') clearPendingQuestion(input.session_id, home)
     const blocked = `인수되지 않은 워크플로 보안 finding ${findings.length}건이 있어 품질 실행기(테스트·타입 검사)가 메인에서도 developer에서도 돌지 않는다`
     if (notice !== 'seen') {
       return {output: {hookSpecificOutput: {hookEventName: 'PreToolUse',
         ...(notice === 'first' ? {permissionDecision: 'ask', permissionDecisionReason: `${blocked}(첫 건: ${String(findings[0]).slice(0, 160)}). `
-          + '진행하면 finding을 인수하거나 워크플로를 고칠 때까지 실행기 검사 없이 구현한다. 먼저 풀려면 거절한다.'} : {}),
+          + '진행하면 finding을 인수하거나 워크플로를 고칠 때까지 실행기 검사 없이 구현하고, 워크플로가 바뀌기 전에는 다시 묻지 않는다. 먼저 풀려면 거절한다.'} : {}),
         additionalContext: `[web-harness] ${blocked}. 스폰이 거절됐으면 되풀이하거나 직접 구현하지 말고, finding을 보여 주고 인수할지 워크플로를 고칠지 사용자에게 정하게 한다.`}}}
     }
   }

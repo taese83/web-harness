@@ -364,11 +364,17 @@
       "command": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
     },
     {
+      "id": "recursive-search-nothing-to-exclude",
+      "expect": "ALLOW",
+      "code": "ALLOW_BOUNDED_READ",
+      "command": "rg -n token .claude/scripts/ticket"
+    },
+    {
       "id": "recursive-search-missing-one-guard",
       "expect": "ALLOW",
       "code": "ALLOW_EXCLUSIONS_ADDED",
-      "command": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*'",
-      "updatedCommand": "rg -n token .claude/scripts -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
+      "command": "rg -n token .claude/skills/auth-setup -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*'",
+      "updatedCommand": "rg -n token .claude/skills/auth-setup -g '!**/.env*' -g '!**/*.pem' -g '!**/*.key' -g '!**/id_*' -g '!**/*secret*' -g '!**/*credential*'"
     },
     {
       "id": "recursive-search-hidden-flag-blocked",
@@ -452,8 +458,8 @@
       "id": "grep-recursive-missing-dir-guard",
       "expect": "ALLOW",
       "code": "ALLOW_EXCLUSIONS_ADDED",
-      "command": "grep -rn token .claude/scripts --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules",
-      "updatedCommand": "grep -rn token .claude/scripts --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules --exclude-dir=.git"
+      "command": "grep -rn token .claude/skills/auth-setup --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules",
+      "updatedCommand": "grep -rn token .claude/skills/auth-setup --exclude='.env*' --exclude='*.pem' --exclude='*.key' --exclude='id_*' --exclude='*secret*' --exclude='*credential*' --exclude-dir=node_modules --exclude-dir=.git"
     },
     {
       "id": "grep-directory-without-recursive",
@@ -795,7 +801,7 @@
       "id": "rg-exclusions-cannot-follow-option-end",
       "expect": "DENY",
       "code": "DENY_ARGUMENTS",
-      "command": "rg -n token -- .claude/scripts"
+      "command": "rg -n token -- .claude/skills/auth-setup"
     },
     {
       "id": "rg-missing-exclusions-hidden-still-blocked",
@@ -844,8 +850,8 @@
       "id": "grep-include-after-exclusions-rewritten",
       "expect": "ALLOW",
       "code": "ALLOW_EXCLUSIONS_ADDED",
-      "command": "grep -rn token .claude/scripts '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs'",
-      "updatedCommand": "grep -rn token .claude/scripts '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs' '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules"
+      "command": "grep -rn token .claude/skills/auth-setup '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs'",
+      "updatedCommand": "grep -rn token .claude/skills/auth-setup '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules '--include=*.mjs' '--exclude=.env*' '--exclude=*.pem' '--exclude=*.key' '--exclude=id_*' '--exclude=*secret*' '--exclude=*credential*' --exclude-dir=.git --exclude-dir=node_modules"
     },
     {
       "id": "rg-backslash-pipe-blocked",
@@ -863,7 +869,7 @@
       "id": "rewrite-skipped-when-user-confirmation-applies",
       "expect": "DENY",
       "code": "DENY_ARGUMENTS",
-      "command": "rg -n import-source .claude/scripts"
+      "command": "rg -n import-source .claude/skills/auth-setup"
     },
     {
       "id": "double-quote-escaped-backtick-blocked",

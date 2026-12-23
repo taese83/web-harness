@@ -71,7 +71,7 @@ const SECRET_NAMES = new Set([
   '.dev.vars', '.git-credentials', '.netrc', '.npmrc', '.pypirc', 'credentials.json', 'service-account.json',
 ])
 const SECRET_EXTENSIONS = new Set(['.jks', '.key', '.keystore', '.p12', '.pem', '.pfx'])
-const SKIP_SCAN_DIRECTORIES = new Set(['.git', '.next', '.pnpm-store', 'dist', 'node_modules'])
+export const SKIP_SCAN_DIRECTORIES = new Set(['.git', '.next', '.pnpm-store', 'dist', 'node_modules'])
 
 const isInside = (root, target) => {
   const offset = relative(root, target)

@@ -197,6 +197,7 @@ test('Bash 대안 문구의 예시 명령은 같은 정책이 실제로 허용�
 // 바뀐 입력은 에이전트마다 한 훅만 낸다(여러 훅의 updatedInput 병합은 정의돼 있지 않다): verifier 훅이 맡는 에이전트는 그 훅, 나머지는 전역 훅.
 test('보호 제외를 붙인 검색: 맡은 훅 하나만 updatedInput·additionalContext를 낸다', () => withBashProject(root => {
   const command = 'rg -n foo .claude/skills'
+  writeFileSync(join(root, '.claude/skills/client_secret.md'), 'foo\n')
   const {updatedInput} = policy(command, root)
   assert.ok(updatedInput, '정책이 제외를 붙이지 않았다')
   const out = (script, agent_type) => {
