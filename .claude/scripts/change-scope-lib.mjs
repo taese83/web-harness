@@ -49,3 +49,10 @@ export function parseChangeScopeAllowedPaths(source) {
   }
   return {paths: [], phase: null}
 }
+
+// Iterate 구현을 모듈로 나누는 기준(retry-policy.md 「Iterate 라운드」와 같은 수) — 단일 실측 교정값이라 알림에만 쓴다.
+export const MODULE_SPLIT_PATHS = 8
+/** 쓰기 경로가 분할 기준을 넘으면 알림 문장, 아니면 null. */
+export const scopeSizeNotice = paths => (Array.isArray(paths) && paths.length > MODULE_SPLIT_PATHS
+  ? `이번 범위의 쓰기 경로가 ${paths.length}곳이다(기준 ${MODULE_SPLIT_PATHS}곳 초과) — 한 스폰에 맡기면 턴 한도에 걸리기 쉽다. 모듈마다 범위 펜스를 append하고 코드와 테스트를 함께 맡겨 순서대로 스폰한다(retry-policy.md 「Iterate 라운드」).`
+  : null)

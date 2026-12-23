@@ -80,6 +80,8 @@ const PLUGIN_HOOKS = [
   ['Bash|Write|Edit', 'enforce-human-approval.mjs'],
   // 기획 저장소(source.json 표지)에서 제품 클론 product/는 읽기 전용이다 — 표지가 없는 세션에는 관여하지 않는다.
   ['Bash|Write|Edit', 'enforce-planner-readonly.mjs'],
+  // developer 스폰 순간의 지시·준비 점검 — developer가 아닌 스폰에는 관여하지 않는다.
+  ['Agent|Task', 'guard-developer-spawn.mjs'],
   ['Write|Edit', 'enforce-ai-safety.mjs'],
   ['Write|Edit', 'enforce-agent-ownership.mjs'],
   ['Write|Edit', 'enforce-release-gate.mjs'],

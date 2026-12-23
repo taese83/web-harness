@@ -12,6 +12,7 @@
 // 같은 호출에서 자기 변경을 인수하는 폐곡선을 막는다).
 import {join} from 'node:path'
 import {atomicWriteProjectFile, readOptionalProjectRegularFile} from './safe-project-file-lib.mjs'
+import {validateWorkflowSecurityProjects} from './workflow-security-lib.mjs'
 
 export const ACCEPTANCE_RELATIVE = '_workspace/03_dev/workflow-security-acceptance.json'
 export const acceptancePath = projectRoot => join(projectRoot, ACCEPTANCE_RELATIVE)
@@ -76,4 +77,20 @@ export function recordWorkflowSecurityAcceptance(projectRoot, findings, {now = (
   if (write) write(acceptancePath(projectRoot), serialized)
   else atomicWriteProjectFile(projectRoot, ACCEPTANCE_RELATIVE, serialized, {maxBytes: ACCEPTANCE_MAX_BYTES})
   return record
+}
+
+/**
+ * 인수에 덮이지 않은 워크플로 finding — 착수 점검과 스폰 훅이 함께 쓴다(읽기만 한다). `real`은 실행기처럼 실제 경로여야 한다.
+ * @returns {{findings: string[], error: string|null, state: string}}
+ */
+export function unacceptedWorkflowFindings(real) {
+  const acceptance = readWorkflowSecurityAcceptance(real)
+  const findings = []
+  let error = null
+  try {
+    validateWorkflowSecurityProjects({repositoryRoot: real, manifest: {schemaVersion: 1, projects: [{root: '.', generatedPaths: [], trustedPromotionActions: []}]},
+      pass: () => {}, fail: message => findings.push(message),
+      acceptFinding: finding => acceptance.state === 'valid' && acceptanceCovers(acceptance.record, finding)})
+  } catch (cause) { error = cause instanceof Error ? cause.message : String(cause) }
+  return {findings, error, state: acceptance.state}
 }

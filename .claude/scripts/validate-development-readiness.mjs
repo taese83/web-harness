@@ -30,9 +30,8 @@ import {execFileSync} from 'node:child_process'
 import {HARNESS_AGENT_PREFIX, isPluginBuild} from './agent-identity.mjs'
 import {isScopeGrantable} from './agent-registry.mjs'
 import {evaluateHostExecutionGrant} from './host-execution-grant.mjs'
-import {acceptanceCovers, readWorkflowSecurityAcceptance} from './workflow-security-acceptance.mjs'
-import {validateWorkflowSecurityProjects} from './workflow-security-lib.mjs'
-import {parseChangeScopeAllowedPaths} from './change-scope-lib.mjs'
+import {unacceptedWorkflowFindings} from './workflow-security-acceptance.mjs'
+import {parseChangeScopeAllowedPaths, scopeSizeNotice} from './change-scope-lib.mjs'
 import {digestInputs, inspectSpecLedger, isSpecStale} from './spec.mjs'
 import {analyzeEnvironmentClosure, REQUIRED_SCRIPTS, WEB_APP_SCRIPTS} from './validate-environment-closure.mjs'
 import {checkPlanAgainstSpec, readSpecAt, withinScope} from './validate-spawn-plan.mjs'
@@ -389,14 +388,7 @@ export function checkExecutionGrant(root) {
   let real = root
   try { real = realpathSync(root) } catch { /* 그대로 */ }
   const grant = evaluateHostExecutionGrant(real)
-  const acceptance = readWorkflowSecurityAcceptance(real)
-  const unaccepted = []
-  let workflowError = null
-  try {
-    validateWorkflowSecurityProjects({repositoryRoot: real, manifest: {schemaVersion: 1, projects: [{root: '.', generatedPaths: [], trustedPromotionActions: []}]},
-      pass: () => {}, fail: message => unaccepted.push(message),
-      acceptFinding: finding => acceptance.state === 'valid' && acceptanceCovers(acceptance.record, finding)})
-  } catch (error) { workflowError = error instanceof Error ? error.message : String(error) }
+  const {findings: unaccepted, error: workflowError, state: acceptanceState} = unacceptedWorkflowFindings(real)
   const problems = [
     ...(grant.granted ? [] : [`프로젝트 스크립트 실행 승인이 없다(${grant.reason})`]),
     ...(unaccepted.length ? [`인수되지 않은 기존 워크플로 보안 finding ${unaccepted.length}건(목록: 실행기가 _workspace/04_qa/workflow-security-findings.txt에 남긴다)`] : []),
@@ -405,8 +397,8 @@ export function checkExecutionGrant(root) {
   if (problems.length === 0) return pass('execution', '프로젝트 스크립트 실행 승인이 있고, 인수되지 않은 워크플로 finding이 없다')
   // 기록이 이미 있는데 덮지 못하면(워크플로가 바뀜·다른 경로·형식 낡음) flag만으로는 다시 기록하지 않는다 — 사람이 그 파일을 먼저 지운다.
   const acceptRemedy = !unaccepted.length ? ''
-    : acceptance.state === 'none' ? ' `--accept-workflow-findings`'
-    : ` — 기존 인수 기록(${acceptance.state})이 덮지 못하니 사람이 _workspace/03_dev/workflow-security-acceptance.json을 지운 뒤 \`--accept-workflow-findings\``
+    : acceptanceState === 'none' ? ' `--accept-workflow-findings`'
+    : ` — 기존 인수 기록(${acceptanceState})이 덮지 못하니 사람이 _workspace/03_dev/workflow-security-acceptance.json을 지운 뒤 \`--accept-workflow-findings\``
   if (grant.granted && !unaccepted.length) {
     return warn('execution', `${problems.join(' · ')}`, '실행기 `run-quality-gates --check typecheck`를 직접 돌려 워크플로 보안 검사 오류를 확인한다')
   }
@@ -415,7 +407,17 @@ export function checkExecutionGrant(root) {
       + (unaccepted.length ? '(이 변경에서 고칠 워크플로가 아니면 — 목록을 보고 판단한다)' : ''))
 }
 
-export const CHECKS = ['spec', 'ownership', 'plans', 'environment', 'decisions', 'ticket-assets', 'team-sharing', 'execution']
+// ── 범위 크기 ─────────────────────────────────────────────────────────────
+// 스폰 전에 나누도록 알린다(막지 않는다 — 기준은 단일 실측 교정값). 같은 알림이 스폰 순간의 훅에도 있다.
+export function checkScopeSize(root) {
+  const paths = readAllowedPathsFromScope(root)
+  if (!paths) return skip('scope-size', '발급된 쓰기 범위가 없다')
+  if (readScopeForProbe(root).phase === 'plan') return skip('scope-size', '계획 패스다 — 구현 범위가 정해지면 본다')
+  const notice = scopeSizeNotice(paths)
+  return notice ? warn('scope-size', notice, '첫 구현 스폰 전에 모듈별 범위 펜스를 append하고 순서대로 스폰한다') : pass('scope-size', `쓰기 경로 ${paths.length}곳`)
+}
+
+export const CHECKS = ['spec', 'ownership', 'plans', 'environment', 'decisions', 'ticket-assets', 'team-sharing', 'execution', 'scope-size']
 
 export function analyzeDevelopmentReadiness(root, {install = false, hookRun = null} = {}) {
   const specResult = checkSpec(root)
@@ -429,6 +431,7 @@ export function analyzeDevelopmentReadiness(root, {install = false, hookRun = nu
   results.push(checkTicketAssets(root, {install}))
   results.push(checkTeamSharing(root, {install}))
   results.push(checkExecutionGrant(root))
+  results.push(checkScopeSize(root))
   const failures = results.filter(r => r.state === 'FAIL')
   return {
     schemaVersion: 1,

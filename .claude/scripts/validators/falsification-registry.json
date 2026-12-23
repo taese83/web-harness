@@ -4043,6 +4043,38 @@
       "why": "flag 대신 승인 기록 파일을 직접 써서 사람 확인을 우회한다"
     },
     {
+      "id": "spawn-guard-blocks-direct-check",
+      "file": ".claude/scripts/guard-developer-spawn.mjs",
+      "find": "  if (instruction) {",
+      "replace": "  if (false) {",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "developer 셸이 반드시 거부할 명령을 지시한 스폰이 그대로 나간다"
+    },
+    {
+      "id": "spawn-guard-asks-on-unaccepted-workflow",
+      "file": ".claude/scripts/guard-developer-spawn.mjs",
+      "find": "        ...(notice === 'first' ? {",
+      "replace": "        ...(false ? {",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "검사가 전부 막힌 채 구현이 시작돼도 사용자가 모른다"
+    },
+    {
+      "id": "spawn-guard-in-plugin",
+      "file": ".claude/scripts/build-plugin.mjs",
+      "find": "  ['Agent|Task', 'guard-developer-spawn.mjs'],\n",
+      "replace": "  // ['Agent|Task', 'guard-developer-spawn.mjs'],\n",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "플러그인 설치 사용자에게는 스폰 점검이 돌지 않는다"
+    },
+    {
+      "id": "scope-size-notice-threshold",
+      "file": ".claude/scripts/change-scope-lib.mjs",
+      "find": "paths.length > MODULE_SPLIT_PATHS",
+      "replace": "paths.length > 1e9",
+      "test": ".claude/scripts/test-guard-developer-spawn.mjs",
+      "why": "분할 기준을 넘겨도 아무도 알리지 않는다"
+    },
+    {
       "id": "human-approval-hook-in-plugin",
       "file": ".claude/scripts/build-plugin.mjs",
       "find": "  ['Bash|Write|Edit', 'enforce-human-approval.mjs'],\n",

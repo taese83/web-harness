@@ -25,6 +25,7 @@
 | 서브에이전트 Bash는 승인된 명령 계약만(셸 재진입·네트워크·파괴 명령 금지) | `enforce-global-bash-policy` | `global-bash-policy-lib.mjs` |
 | 재귀 grep·rg는 대상 트리에 비밀 경로가 있으면 거부(Grep 도구와 같은 판정, `.env.example`류 제외) ★ — 트리 안의 심볼릭 링크·`.git` 파일·5만 항목 초과도 거부한다 | 같은 훅 | 출구: 비밀 없는 하위 디렉터리로 좁히기 |
 | 서브에이전트의 `pnpm` 직접 실행 금지 — 프로젝트 스크립트는 quality runner로만 ★ | 같은 훅 | 출구: `run-quality-gates.mjs --check <id>` |
+| developer 스폰 지시에 패키지 매니저로 검사를 직접 돌리라는 문장 금지. 같은 훅이 인수 안 된 워크플로 finding은 사용자에게 묻고(세션당 한 번), 쓰기 경로 8곳 초과는 알리기만 한다 | `guard-developer-spawn` | 출구: 품질 실행기 `--check`로 바꿔 다시 스폰 |
 | 검증 에이전트는 읽기·검사 명령만 | `enforce-verifier-bash` | 같은 파일 |
 | 넓은 경로(`/`·홈·플러그인 캐시)에서 스크립트 파일 `find`·`locate` 금지(메인·서브에이전트) | `enforce-script-lookup` | 출구: 이름으로 실행 `web-harness-script <name>` |
 | 브라우저 코드에 모델 자격증명·provider SDK·직접 호출 금지, 부수효과 도구는 승인·멱등 필수 | `enforce-ai-safety` | 스크립트 본문 |

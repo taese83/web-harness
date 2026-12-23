@@ -1137,9 +1137,10 @@ export const exclusionsOutput = decision => ({hookSpecificOutput: {hookEventName
 
 // 거부 뒤 갈 곳 — 판정 이유(reason) 뒤에 붙이는 허용 형태 예시. 판정은 바꾸지 않는다(문구만).
 // 예시 명령은 이 정책이 실제로 통과시키는 형태만 적는다(test-deny-remedies.mjs가 예시를 다시 판정해 고정한다).
-const READ_FORMS = "`cat FILE`, `head -n 200 FILE`, `rg -n 'PATTERN' FILE`, `ls DIR`"
+const READ_FORMS = "`cat FILE`, `head -n 200 FILE`, `rg -n 'PATTERN' FILE`, `rg -n 'PATTERN' DIR`, `rg --files DIR`, `ls DIR`"
+// Bash를 받은 서브에이전트에는 Grep·Glob 도구가 없는 세션이 있다 — 도구만 가리키면 막다른 길이라 통과하는 셸 형태를 함께 준다.
 // 읽기·검색 거부는 도구를 먼저 가리킨다 — Grep 도구는 경로만 주면 비밀 제외를 스스로 붙이고, 맥락 줄(-A/-B/-C)·glob을 받으며 셸 인용 규칙이 없다.
-const READ_WITH_TOOLS = 'For reading and searching use the Read/Grep/Glob tools instead of Bash — Grep needs only a path (secret exclusions are added for you) and supports context lines and globs.'
+const READ_WITH_TOOLS = 'For reading and searching use the Read/Grep/Glob tools instead of Bash — Grep needs only a path (secret exclusions are added for you) and supports context lines and globs. If Grep or Glob is not available in your session, use `rg` in Bash as below.'
 const BASH_POLICY_REMEDY = {
   DENY_COMPOUND_SYNTAX: `${READ_WITH_TOOLS} Otherwise run one command per Bash call`
     + " — no pipes, redirects, `&&`, `;` or newlines. Limit output with the command's own flags, e.g. `rg -n -m 20 'PATTERN' FILE` or `head -n 200 FILE`.",
@@ -1147,7 +1148,7 @@ const BASH_POLICY_REMEDY = {
   DENY_AMBIGUOUS_SYNTAX: `${READ_WITH_TOOLS} In Bash: no unquoted \`*\`, \`?\`, braces, parentheses or \`#\` — single-quote the pattern and name paths explicitly, e.g. \`rg -n 'PATTERN' FILE\` or \`ls DIR\`.`,
   DENY_ARGUMENTS: `${READ_WITH_TOOLS} In Bash, fix the argument the reason names. Read forms that pass: ${READ_FORMS}; directory searches get missing exclusions added for you unless the reason says to add them yourself.`,
   DENY_COMMAND: 'Allowed: pwd, ls, cat, head, tail, wc, rg, grep, `web-harness-read PATH` (plugin docs), and the approved `node .claude/scripts/<validator>.mjs` / `web-harness-script <name>` checks. '
-    + 'For anything else use the Read/Grep/Glob tools — instead of find or ls -R use Glob, instead of sed -n use Read with offset/limit.',
+    + 'For anything else use the Read/Grep/Glob tools — instead of find or ls -R use Glob (if Glob is unavailable: `rg --files DIR`), instead of sed -n use Read with offset/limit.',
   DENY_NETWORK: 'Raw git/network/package commands are not available to subagents. For git use the typed runner: '
     + '`node .claude/scripts/run-git-inspection.mjs --project . --operation diff-stat` (operations: status, diff-stat, diff-names, diff, log, ls-files; optional --base <ref>; '
     + 'plugin form `web-harness-script run-git-inspection …`). Installs go through `run-package-operation.mjs` where your role allows it, else the main thread.',
@@ -1156,7 +1157,7 @@ const BASH_POLICY_REMEDY = {
   DENY_PATH_OUTSIDE: 'Bash reads only inside the project, run from the project root. Harness contracts are under _workspace/.contracts/, plugin docs via `web-harness-read PATH`.',
   DENY_SECRET_PATH: 'Secret files are never readable by any tool — do not retry. Read the template beside it (.env.example, .env.sample, .env.template) if one exists.',
   DENY_PATH_MISSING: 'The path does not exist — list the parent first (`ls DIR`) and use the exact path.',
-  DENY_FILE_TOO_LARGE: 'Bash will not read files over 5 MiB — use the Grep tool on that file to get just the matching lines.',
+  DENY_FILE_TOO_LARGE: 'Bash will not read files over 5 MiB — use the Grep tool on that file to get just the matching lines (if Grep is unavailable, say so in your report).',
   DENY_SENSITIVE_TREE_GREP: 'Search a narrower directory (e.g. src/ rather than the app root) or name the specific files.',
   DENY_VALIDATION_COMMAND: 'Run only the validator commands your spawn prompt or skill names, with exactly those arguments.',
   DENY_CONTEXT: 'The project root is CLAUDE_PROJECT_DIR. From a subfolder, plugin runners work when the command names the root with --project (absolute path); read and search with the Read/Grep/Glob tools.',

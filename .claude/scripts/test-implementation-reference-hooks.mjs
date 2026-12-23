@@ -186,10 +186,10 @@ test('최소 범위: 구현 developer에 보존 지시를 늘 건네고(기준 �
     assert.match(guidance, /기존 코드를 보존한다/, '기준 파일이 없는 프로젝트에서 보존 지시가 빠졌다')
     assert.match(guidance, /보안 항목·WCAG 하한·요청된 오류 처리는 덧붙임이 아니라 요구다/, '보존 지시가 하한·요청된 오류 처리까지 빼게 한다')
     assert.match(guidance, /반환 전에 이번 변경만 다시 보고, 이번 변경으로 생긴 중복·안 쓰게 된 코드·임시 이름을 정리한다 — 이번 변경과 무관한 줄은 건드리지 않고, 지운 고아 코드는 반환에 적는다/, '구현 마무리 정리가 빠졌거나 범위가 이번 변경을 넘는다')
-    assert.match(guidance, /서로 기대지 않는 조회\(Read·Grep·Glob\)는 한 응답에 여러 개를 함께 부르고/, '구현자에게 조회 묶기 지시가 빠졌다')
+    assert.match(guidance, /서로 기대지 않는 호출\(조회, 서로 다른 파일의 쓰기\)은 한 응답에 여러 개를 함께 부르고/, '구현자에게 조회 묶기 지시가 빠졌다')
     assert.ok(guidance.indexOf('기존 코드를 보존한다') < guidance.indexOf('한 응답에 여러 개를'), '보존 지시가 턴 지시 뒤로 밀렸다')
-    assert.match(guidance, /Grep -n으로 줄을 찾아 그 구간만 읽는다/, '구현자에게 구간 읽기 지시가 빠졌다')
-    assert.match(guidance, /읽기·검색은 Read·Grep·Glob 도구로/, '구현자에게 셸 규칙이 빠졌다')
+    assert.match(guidance, /검색으로 줄을 찾아 그 구간만 읽는다/, '구현자에게 구간 읽기 지시가 빠졌다')
+    assert.match(guidance, /그 도구가 없으면 셸 `rg -n`·`rg --files`로 한다 — 셸 규칙/, '구현자에게 도구가 없을 때의 길과 셸 규칙이 빠졌다')
     const reviewer = JSON.parse(start('code-reviewer')).hookSpecificOutput.additionalContext
     assert.doesNotMatch(reviewer, /기존 코드를 보존한다/, '리뷰어에게 구현 보존 지시를 건넸다')
     assert.doesNotMatch(reviewer, /그 구간만 읽는다/, '리뷰어에게 리뷰 대상을 구간만 읽게 했다')

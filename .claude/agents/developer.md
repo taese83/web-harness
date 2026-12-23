@@ -61,8 +61,9 @@ maxTurns: 70
 
 ## 실행 — 스스로 돌려 고친다
 
-**읽기·검색은 Read·Grep·Glob 도구로 한다** — Grep 도구는 경로만 주면 비밀 파일 제외를 스스로 붙이고 맥락 줄(`-A`·`-B`·`-C`)·glob을 받는다. 셸 `rg`·`grep`은
-보호 옵션·인용 규칙에 자주 거부된다. 셸은 훅이 양성 목록으로 좁히며 아래 명령에만 쓴다 — **한 번에 하나**(파이프·`&&`·`;`·`$`·리다이렉트 없이):
+**읽기는 Read로, 검색은 Grep·Glob 도구로 한다.** 그 도구가 세션에 없으면(첫 호출이 `No such tool`이면 다시 부르지 않는다) 셸로 한다 — 내용은 `rg -n '패턴' <경로>`,
+파일 목록은 `rg --files <폴더>`·`ls <폴더>`(`find`·`ls -R`은 막힌다). 패턴은 작은따옴표로 감싼다. 셸은 훅이 양성 목록으로 좁힌다 — **명령 하나에 호출 하나**(파이프·`&&`·`;`·`$`·리다이렉트
+없이)이되 서로 기대지 않는 호출은 한 응답에 함께 부른다. 검색 밖에는 아래 명령만 쓴다:
 품질 실행기 `--check`·`pnpm install --ignore-scripts`·패키지 브로커 install·lockfile·읽기 전용 검사(`read-skill-section`·`plan-lookup`·
 `validate-layer-boundaries`·`validate-spec-conformance`, git은 `node .claude/scripts/run-git-inspection.mjs --project <프로젝트 루트 절대 경로> --operation <status|diff-stat|diff-names|diff|log>`).
 그 밖의 `pnpm`(`pnpm test`·`pnpm exec vitest`·`pnpm type-check` 포함 — 테스트·타입 검사는 실행기 `--check`로)·`git`·`rm`은 막힌다 — 지울 파일은 반환의 「삭제 요청」에 적는다(메인이 범위 안에서 지운다).
