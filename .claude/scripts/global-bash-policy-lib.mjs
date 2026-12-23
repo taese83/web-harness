@@ -904,7 +904,10 @@ const validationScriptContract = (script, args, context) => {
   // 읽기 전용 PR 완료 기준 문단 — `--project-root <dir> [--lang ko|en]` 또는 단독 --help.
   if (script === '.claude/scripts/pr-criteria.mjs') {
     if (args.length === 1 && ['--help', '-h'].includes(args[0])) return true
-    const commandArgs = withoutDirectoryOption(args, '--project-root', context)
+    const withRoot = withoutDirectoryOption(args, '--project-root', context)
+    const baseAt = withRoot.indexOf('--base')
+    if (baseAt >= 0 && !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(withRoot[baseAt + 1] ?? '')) return false
+    const commandArgs = baseAt >= 0 ? withRoot.toSpliced(baseAt, 2) : withRoot
     return args.includes('--project-root') && (commandArgs.length === 0
       || (commandArgs.length === 2 && commandArgs[0] === '--lang' && ['ko', 'en'].includes(commandArgs[1])))
   }

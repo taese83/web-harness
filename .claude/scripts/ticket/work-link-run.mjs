@@ -12,6 +12,7 @@ import {layerPattern} from '../agent-registry.mjs'
 import {resolveCommentLanguage} from './readiness.mjs'
 import {readDeclaredLanguage, readTicketConfig, reviewPlanOf} from './ticket-config.mjs'
 import {readLocalReviewSettings} from './local-settings.mjs'
+import {interactionCheck, renderInteractionCheck} from '../interaction-check-lib.mjs'
 import {collectCitedTestCaseIds, evaluateWorkCompletion, findMixedCommits, findOutsideScope, harnessReviewCheck, prSizeCheck, renderWorkCriteria, planWorkLink, projectPathExists, projectRefDigest, readCommitLog} from './work-link.mjs'
 import {renderCloseReference} from './provider-github.mjs'
 import {prNamesKey, titleStartsWithKey, withTrackerCompletion} from './work-provider.mjs'
@@ -175,15 +176,18 @@ export async function runWorkLink({root, ticketKey, prUrl, flags = {}, io = {}})
   // 완료 조건·검증 테스트를 문장으로 — 개발자가 PR만 읽고 기준을 안다(개수만 적으면 기준이 PR에 없다).
   const criteria = renderWorkCriteria({work: ticketWork ? ticketWork.definition : work, completion, lang,
     label: ticketWork ? (lang === 'en' ? `ticket ${ticketKey}` : `티켓 ${ticketKey}`) : (lang === 'en' ? 'plan work' : '계획 작업')})
+  // 조작이 바뀐 화면을 확인했는가 — 확인하지 못한 것은 본문에 사람이 볼 항목으로 남는다(막지 않는다).
+  const interaction = io.interaction ?? interactionCheck(root, {base: baseRef ?? null})
   const prBody = [closeLine, ...(criteria.length ? criteria : [summary]), ...accepted.map(item => `- ${acceptedText[item]}`),
-    ...list(decision.ticketAcceptance?.items).map(item => `- ${lang === 'en' ? 'Added on the ticket (verify in review)' : '티켓에서 더한 조건(리뷰에서 확인)'}: ${item.text ?? item}`)]
+    ...list(decision.ticketAcceptance?.items).map(item => `- ${lang === 'en' ? 'Added on the ticket (verify in review)' : '티켓에서 더한 조건(리뷰에서 확인)'}: ${item.text ?? item}`),
+    ...renderInteractionCheck(interaction, {lang})]
     .filter(Boolean).join('\n')
   // 연결 전 리뷰할 에이전트 — 스킬이 dry-run 결과로 리뷰한 뒤 연결한다(리뷰 수행은 CLI가 증명하지 못한다).
   const review = reviewPlanOf(io.ticketConfig ?? (() => { try { return readTicketConfig(root) } catch { return null } })(),
     {base: baseRef, local: readLocalReviewSettings(root, io.home ? {home: io.home} : {})})
   const harnessReview = io.harnessReview ?? harnessReviewCheck(root, {base: baseRef ?? null})
   const prSize = io.prSize ?? prSizeCheck(root, {base: baseRef ?? null})
-  if (flags['dry-run']) return {ok: true, mode: 'work', dryRun: true, review, harnessReview, prSize, prBody, completion, staleCheck: decision.staleCheck, closeLine, commitSplit, scopeDrift, prTitle: prTitleCheck, ...(bodyCheck ? {ticketBodyCheck: bodyCheck} : {}), ...ticketAcceptance}
+  if (flags['dry-run']) return {ok: true, mode: 'work', dryRun: true, review, harnessReview, prSize, interaction, prBody, completion, staleCheck: decision.staleCheck, closeLine, commitSplit, scopeDrift, prTitle: prTitleCheck, ...(bodyCheck ? {ticketBodyCheck: bodyCheck} : {}), ...ticketAcceptance}
   const record = {schemaVersion: 1, ticketKey: String(titleKey), workId: decision.workId, prUrl, baseRef: payload.baseRef, accepted,
     // 이 PR이 **어느 티켓 개정**을 보고 개발됐는가 — 대조한 범위일 때만 싣는다.
     ...(payload.ticket?.revision ? {ticketRevision: payload.ticket.revision} : {}),
@@ -193,7 +197,7 @@ export async function runWorkLink({root, ticketKey, prUrl, flags = {}, io = {}})
   // 연결한 사람 티켓 작업의 판정서는 더 읽을 곳이 없다 — 확인한 정의는 등록 기록에 있다.
   if (ticketWork) rmSync(join(root, (await import('./ticket-work.mjs')).assessmentPath(ticketKey)), {force: true})
   // 성공 경로에서도 판정을 돌려준다 — 인수로 넘긴 미충족이 사용자에게 보이지 않으면 침묵이다.
-  return {ok: true, mode: 'work', dryRun: false, workId: decision.workId, review, harnessReview, prSize, completion, staleCheck: decision.staleCheck, closeLine, prBody, commitSplit, scopeDrift, freshness,
+  return {ok: true, mode: 'work', dryRun: false, workId: decision.workId, review, harnessReview, prSize, interaction, completion, staleCheck: decision.staleCheck, closeLine, prBody, commitSplit, scopeDrift, freshness,
     sessionHint: SESSION_HINT,
     prTitle: prTitleCheck, ...(bodyCheck ? {ticketBodyCheck: bodyCheck} : {}), ...ticketAcceptance,
     ...(closeLine === null ? {note: '원장이 이 티켓을 어느 트래커에 냈는지 모른다 — 닫는 줄을 만들지 않았다(닫는 시늉을 하지 않는다)'} : {})}

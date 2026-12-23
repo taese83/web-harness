@@ -20,6 +20,7 @@ import {answerHelp} from './cli-help-lib.mjs'
 import {atomicWriteProjectFile} from './safe-project-file-lib.mjs'
 import {appendReviewHistory} from './ticket/work-link.mjs'
 import {readLocalReviewSettings} from './ticket/local-settings.mjs'
+import {detectInteractionChanges} from './interaction-check-lib.mjs'
 import {computeImpact, parseDiffNames, renderImpact} from './review-impact-lib.mjs'
 import {computeMergeFocus, mergeFocusPatch, renderMergeFocus} from './review-merge-lib.mjs'
 
@@ -242,12 +243,15 @@ const scope = {
   changedFiles,
   rule: `small = 바뀐 줄 ≤ ${SMALL_MAX_LINES} · 파일 ≤ ${SMALL_MAX_FILES} · layer-boundaries FAIL 아님 · 조회 온전 · 승격 아님 · merge·handoff 아님`,
 }
+// 조작이 바뀐 파일 — 코드 리뷰로는 화면 동작을 알 수 없다. 여기서 미리 알리고 PR 단위 대조는 `link`가 한다.
+const interaction = handoff || !gitComplete ? [] : detectInteractionChanges(readFileSync(join(projectRoot, PACKET, 'diff.patch'), 'utf8'))
 const generatedAt = new Date().toISOString()
 const index = {
   schemaVersion: 1,
   generatedAt,
   base: base ?? null,
   scope,
+  ...(interaction.length ? {interaction} : {}),
   files: reviewedFiles,
   exitMeaning: {
     git: '0 = 조회됨, 그 밖 = 확인 불가',
@@ -270,6 +274,10 @@ atomicWriteProjectFile(projectRoot, `${PACKET}/INDEX.json`, `${JSON.stringify(in
 const failed = entries.filter(entry => entry.exitCode !== 0).map(entry => `${entry.file}=${entry.exitCode}`)
 process.stdout.write(`review packet: ${PACKET}/ (${entries.length} items${failed.length ? `; non-zero: ${failed.join(', ')}` : ''})\n`)
 process.stdout.write(`review scope: ${scope.value} (바뀐 줄 ${changedLines ?? '?'} · 파일 ${changedFiles ?? '?'})${small ? ' — web-harness:code-reviewer를 effort medium으로 한 번 띄운다' : ''}\n`)
+if (interaction.length > 0) {
+  process.stdout.write(`interaction change: 조작이 바뀐 파일 ${interaction.length}개(${interaction.slice(0, 5).map(item => item.path).join(', ')}${interaction.length > 5 ? ' …' : ''}) — `
+    + 'PR 직전에 바뀐 화면만 한 번 확인하고 record-interaction-check로 남긴다(qa-evidence-contract.md 「조작 변경 확인」).\n')
+}
 if (mergeFocus) {
   process.stdout.write(`merge review: 진행 중인 merge다 — 볼 파일 ${mergeFocus.focus.length}개(들어온 쪽 그대로 ${Object.keys(mergeFocus.incomingAsIs).length}개 제외). `
     + `리뷰어에게 ${PACKET}/merge-focus.txt와 merge-focus.patch만 보라고 넘긴다.\n`)

@@ -4107,6 +4107,22 @@
       "why": "워크플로가 바뀌어도 옛 결정으로 다시 묻지 않는다"
     },
     {
+      "id": "interaction-record-bound-to-content",
+      "file": ".claude/scripts/interaction-check-lib.mjs",
+      "find": "current.has(path) && current.get(path) === (blob ?? null)",
+      "replace": "current.has(path)",
+      "test": ".claude/scripts/test-interaction-check.mjs",
+      "why": "확인 뒤 바뀐 화면을 확인됨으로 적는다"
+    },
+    {
+      "id": "interaction-unverified-reaches-pr",
+      "file": ".claude/scripts/interaction-check-lib.mjs",
+      "find": "    ...check.unverified.map(oneLine),\n",
+      "replace": "    // 뺐다\n",
+      "test": ".claude/scripts/test-interaction-check.mjs",
+      "why": "확인하지 못한 항목이 PR에서 사라진다"
+    },
+    {
       "id": "proceed-cleared-by-next-spawn",
       "file": ".claude/scripts/guard-developer-spawn.mjs",
       "find": "  clearPendingQuestion(input.session_id, home)\n",
